@@ -4,6 +4,8 @@
 const $ = s => document.querySelector(s);
 const STEP = 1 / 60;
 const HALF = 230, TOP_Y = 30, BOTTOM_Y = 5000;
+// 禁地入口：禁制在 y = 2，上面是禁地外的石台（各派弟子在那里等），李化元骑龙悬在更上方
+const OUTSIDE_TOP = -70, DRAGON_Y = -66, CAM_TOP = -150;
 const LAIR = { x: 0, y: 4968 };
 const ARENA = { x: 0, y: 7000, r: 128 };
 const FENG_Y = 2500;
@@ -99,7 +101,8 @@ const G = { mode: 'title', phase: 'roam', lv: {}, evo: {}, wlist: [] };
 const tmp2 = [0, 0];
 
 // 经验表按机器人实测的经验收入反推：约 3 分钟五层、5 分钟七层、8 分钟十一层、10 分钟十三层
-const XPT = [4, 7, 11, 16, 24, 34, 48, 64, 85, 110, 140, 175, 230, 240, 250, 260, 270, 280];
+// 前 8 级加厚（2026-12-05）：原来 4、7、11 点经验，开局十几秒就连升，来不及反应
+const XPT = [12, 18, 24, 30, 36, 44, 54, 64, 75, 95, 120, 150, 230, 240, 250, 260, 270, 280];
 function xpNeed(lv) { return lv <= XPT.length ? XPT[lv - 1] : lv <= 30 ? 300 + (lv - 18) * 30 : lv <= 38 ? 330 : 900; }
 function layerOf(lv) { return Math.min(13, Math.ceil(lv / 3)); }
 function realmText(lv) {
@@ -123,7 +126,7 @@ function recompute() {
 function resetGame() {
   enemies.clear(); shots.clear(); ebullets.clear(); drops.clear(); parts.clear(); fx.clear(); nums.clear();
   puddles.length = 0; npcs.length = 0;
-  Object.assign(P, { x: 0, y: 72, px: 0, py: 72, hp: 100, maxHp: 100, inv: 0, fx: 0, fy: 1, face: 1, guardCd: 0, hidden: false, auto: null, alpha: 1, slowT: 0 });
+  Object.assign(P, { x: -8, y: -18, px: -8, py: -18, hp: 100, maxHp: 100, inv: 0, fx: 0, fy: 1, face: 1, guardCd: 0, hidden: false, auto: null, alpha: 1, slowT: 0 });
   Object.assign(G, {
     phase: 'roam', t: 0, level: 1, xp: 0, xpNext: xpNeed(1), kills: 0, lv: {}, evo: {}, wlist: [], boots: false, pending: 0, chests: [],
     spawnAcc: 0, eliteT: 50, eliteFlip: 0, hitstop: 0, shake: 0, hurtT: 0, hurtA: 0, streak: 0, streakT: 0, pickStep: 0, pickT: 0, flashT: 0,
@@ -619,9 +622,12 @@ function updateWeapons(dt) {
     switch (w.id) {
       case 'blink': {
         if ((w.t -= dt) > 0) break;
+        // 劈向最近的妖物（跑着也一样，追在身后的也砍得到）；附近没有才朝面朝方向
+        const r = evo ? 44 : s.r[i], dmg = evo ? 34 : s.dmg[i];
         let ax = P.fx, ay = P.fy;
-        if (!P.moving) { const n = nearestN(1, 90)[0]; if (n) { const dx = n.x - P.x, dy = n.y - P.y, d = Math.hypot(dx, dy) || 1; ax = dx / d; ay = dy / d; P.face = dx < 0 ? -1 : 1; } }
-        const base = Math.atan2(ay, ax), r = evo ? 44 : s.r[i], dmg = evo ? 34 : s.dmg[i];
+        const n = nearestN(1, r + 36)[0];
+        if (n) { const dx = n.x - P.x, dy = n.y - P.y, d = Math.hypot(dx, dy) || 1; ax = dx / d; ay = dy / d; if (!P.moving) P.face = dx < 0 ? -1 : 1; }
+        const base = Math.atan2(ay, ax);
         const dirs = evo ? 4 : 1, stamp = stampNew();
         for (let k = 0; k < dirs; k++) {
           const a = base + k * Math.PI / 2;
@@ -932,7 +938,14 @@ function collect(d) {
     case 'herb': P.hp = Math.min(P.maxHp, P.hp + 12); gainXp(120); Sound.pickup(G.pickStep++); burst(d.x, d.y, '#9ae07a', 6, 40); break;
     case 'bag': G.chests.push({ title: '储物袋' }); break;
     case 'bigbag': G.chests.push({ title: '封岳的储物袋', n: 3 }); break;
-    case 'rare': G.chests.push({ title: '珍稀药草' }); burst(d.x, d.y, '#f0d040', 12, 50); break;
+    case 'rare': {
+      // 珍稀药草：服下回血，修为精进多悟一门功法；武器满级且配对齐了就直接进化
+      burst(d.x, d.y, '#f0d040', 12, 50); P.hp = Math.min(P.maxHp, P.hp + 20);
+      const ev = tryEvolve();
+      if (ev) { banner(`进化 · ${WEAPONS[ev].evo}`, true, '服下珍稀药草，功法大成'); Sound.evolve(); G.flashT = .15; }
+      else { G.pending++; G.herbPick = true; }
+      break;
+    }
     case 'boots': G.boots = true; recompute(); banner('得到踏云靴', true, '移动速度永久提升'); Sound.evolve(); break;
   }
 }
@@ -943,11 +956,13 @@ function gainXp(v) {
 
 // ---------- 南宫婉 / 剧情 NPC ----------
 function updateNpcs(dt) {
+  for (let i = npcs.length - 1; i >= 0; i--) if (npcs[i].gone) npcs.splice(i, 1);
   for (const n of npcs) {
     if (n.cast > 0) n.cast -= dt;
     if (n.tx !== undefined && !n.down) {
-      const dx = n.tx - n.x, dy = n.ty - n.y, d = Math.hypot(dx, dy);
-      if (d > 1) { n.x += dx / d * Math.min(d, 55 * dt); n.y += dy / d * Math.min(d, 55 * dt); n.face = dx < 0 ? -1 : 1; n.moving = true; } else n.moving = false;
+      const dx = n.tx - n.x, dy = n.ty - n.y, d = Math.hypot(dx, dy), sp = n.sp || 55;
+      if (d > 1) { n.x += dx / d * Math.min(d, sp * dt); n.y += dy / d * Math.min(d, sp * dt); n.face = dx < 0 ? -1 : 1; n.moving = true; } else n.moving = false;
+      if (n.leave && (d <= 1 || n.y > camT + VH + 40)) n.gone = true;
     }
     if (n.ally && G.phase === 'boss' && G.boss) {
       n.face = G.boss.x < n.x ? -1 : 1;
@@ -1026,6 +1041,29 @@ function choices() {
   if (!out.length) out.push('heal');
   return out;
 }
+// 功法图标：图集里有对应物件的用图，没有的退回文字印章
+const ICON = { blink: 'sword_starter', blades: 'blade_mother', brick: 'brick', seed: 'seed', thread: 'thread', shield: 'shield', fire: 'fireball', sword: 'sword', flag: 'pennant',
+  bottle: 'bottle', pill: 'cultivation_pill', beads: 'bead', steps: 'boots', heal: 'pill' };
+function iconEl(id, size = 44) {
+  // 图集里有专门的 icon_<id> 就优先用（等 GPT 补的被动图标）
+  const s = NS['icon_' + id] || NS[ICON[id]];
+  if (!s) {
+    const d = WEAPONS[id] || PASSIVES[id], el = document.createElement('span');
+    el.className = 'seal' + (PASSIVES[id] ? ' passive' : '') + (G.evo[id] ? ' gold' : ''); el.textContent = d ? d.seal : '药'; return el;
+  }
+  // 画在 2 倍大的画布上按整数倍放大，CSS 再缩回 size：长条的剑也不会太小
+  const N = size * 2, c = document.createElement('canvas'); c.width = c.height = N; c.className = 'icon';
+  const m = Math.max(s.w, s.h), k = Math.max(1, Math.floor(N * .92 / m));
+  const w = s.w * k, h = s.h * k, cg = c.getContext('2d');
+  cg.imageSmoothingEnabled = false; cg.drawImage(s.c, 0, 0, s.w, s.h, (N - w) >> 1, (N - h) >> 1, w, h);
+  return c;
+}
+// 等级格：from 级以内实心，from+1～lv 这几格是这次新升的（金色）
+function pipsEl(lv, max, from = lv - 1) {
+  const el = document.createElement('span'); el.className = 'pips';
+  for (let k = 1; k <= max; k++) { const i = document.createElement('i'); if (k <= from) i.className = 'on'; else if (k <= lv) i.className = 'new'; el.append(i); }
+  return el;
+}
 function evoHint(id) {
   if (WEAPONS[id]) return G.evo[id] ? '已进化' : `满级 + ${PASSIVES[WEAPONS[id].pair].name} → ${WEAPONS[id].evo}`;
   if (PASSIVES[id]) { const ws = Object.keys(WEAPONS).filter(w => WEAPONS[w].pair === id).map(w => WEAPONS[w].name); return ws.length ? `可助 ${ws.join('、')} 进化` : ''; }
@@ -1036,21 +1074,23 @@ function openLevelUp() {
   G.pending--;
   offered = choices();
   G.mode = 'levelup'; openedAt = performance.now(); joy.id = null;
+  $('#levelup h2').textContent = G.herbPick ? '药力化开 · 多悟一法' : '悟得新法'; G.herbPick = false;
   const box = $('#cards'); box.textContent = '';
   offered.forEach((id, k) => {
     const b = document.createElement('button'); b.className = 'card'; b.type = 'button';
     const isHeal = id === 'heal', W_ = WEAPONS[id], Pa = PASSIVES[id], lv = isHeal ? 0 : (G.lv[id] || 0) + 1;
-    const seal = document.createElement('span'); seal.className = 'seal' + (Pa ? ' passive' : ''); seal.textContent = isHeal ? '药' : (W_ || Pa).seal;
-    const body = document.createElement('span');
     const nm = document.createElement('strong'); nm.textContent = isHeal ? '回气丹' : (W_ || Pa).name;
-    const tag = document.createElement('em'); tag.textContent = isHeal ? '' : lv === 1 ? '新' : `${lv} 级`;
     const ds = document.createElement('span'); ds.className = 'desc';
     ds.textContent = isHeal ? '回复 30 气血' : W_ ? W_.d[lv - 1] : Pa.d;
-    nm.append(tag); body.append(nm, ds);
-    const hint = isHeal ? '' : evoHint(id);
-    if (hint) { const h = document.createElement('span'); h.className = 'evo-hint'; h.textContent = hint; body.append(h); }
-    const key = document.createElement('kbd'); key.textContent = k + 1;
-    b.append(seal, body, key);
+    b.append(iconEl(id), nm);
+    if (!isHeal) {
+      if (lv === 1) { const t = document.createElement('em'); t.className = 'new-tag'; t.textContent = '新'; b.append(t); }
+      else b.append(pipsEl(lv, W_ ? 5 : Pa.max));
+    }
+    b.append(ds);
+    // 进化配对只在「这张卡能凑成一对」时提一句
+    const pairW = Pa && G.wlist.find(w => WEAPONS[w.id].pair === id && !G.evo[w.id]);
+    if (pairW && !G.lv[id]) { const h = document.createElement('span'); h.className = 'evo-hint'; h.textContent = '可助进化'; b.append(h); }
     b.addEventListener('click', () => choose(k));
     box.append(b);
   });
@@ -1064,12 +1104,16 @@ function choose(k) {
 }
 
 // ---------- 储物袋 / 珍稀药草 ----------
-function rollChest(c) {
-  const res = [];
+function tryEvolve() {
   for (const w of G.wlist) {
     const def = WEAPONS[w.id];
-    if (!G.evo[w.id] && G.lv[w.id] >= 5 && (G.lv[def.pair] || 0) > 0) { G.evo[w.id] = true; res.push({ evo: w.id }); break; }
+    if (!G.evo[w.id] && G.lv[w.id] >= 5 && (G.lv[def.pair] || 0) > 0) { G.evo[w.id] = true; recompute(); return w.id; }
   }
+  return null;
+}
+function rollChest(c) {
+  const res = [];
+  const ev = tryEvolve(); if (ev) res.push({ evo: ev });
   const r = Math.random();
   let n = c.n || (r < .8 ? 1 : r < .95 ? 3 : 5);
   if (res.length) n = Math.max(0, n - 1);
@@ -1083,42 +1127,27 @@ function rollChest(c) {
   recompute();
   return res;
 }
-let chestRes = null, chestTimer = 0, chestAt = 0;
+let chestAt = 0;
 function openChest(c) {
   G.mode = 'chest'; joy.id = null; chestAt = performance.now();
-  chestRes = rollChest(c);
+  // 同一样升了几次合成一行
+  const res = [];
+  for (const r of rollChest(c)) { const same = r.id && res.find(q => q.id === r.id); if (same) same.lv = r.lv; else res.push(r.id ? { ...r, from: r.lv - 1 } : r); }
   $('#chestTitle').textContent = c.title;
-  $('#chestList').textContent = ''; $('#chestHint').textContent = '点击跳过';
-  const spin = $('#chestSpin'); spin.className = 'seal big';
-  const seals = Object.keys(G.lv).map(id => (WEAPONS[id] || PASSIVES[id]).seal);
-  let i = 0;
-  clearInterval(chestTimer);
-  chestTimer = setInterval(() => { spin.textContent = seals[i++ % seals.length] || '?'; Sound.chestTick(); if (performance.now() - chestAt > 950) revealChest(); }, 70);
-  show('chest');
-}
-function revealChest() {
-  if (!chestRes) return;
-  clearInterval(chestTimer);
-  const spin = $('#chestSpin'), list = $('#chestList');
-  const first = chestRes[0];
-  if (first.evo) { spin.textContent = WEAPONS[first.evo].seal; spin.className = 'seal big gold'; Sound.evolve(); banner(`进化 · ${WEAPONS[first.evo].evo}`, true); }
-  else if (first.heal) spin.textContent = '药';
-  else spin.textContent = (WEAPONS[first.id] || PASSIVES[first.id]).seal;
-  for (const r of chestRes) {
-    const li = document.createElement('li');
-    if (r.evo) { li.className = 'evo'; li.textContent = `进化：${WEAPONS[r.evo].name} → ${WEAPONS[r.evo].evo}`; }
-    else if (r.heal) li.textContent = '已无可升之物：回复 30 气血';
-    else li.textContent = `${(WEAPONS[r.id] || PASSIVES[r.id]).name} → ${r.lv} 级`;
+  const list = $('#chestList'); list.textContent = '';
+  res.forEach((r, k) => {
+    const li = document.createElement('li'); li.style.animationDelay = k * 90 + 'ms';
+    if (r.evo) { li.className = 'evo'; li.append(iconEl(r.evo, 32), `${WEAPONS[r.evo].evo}`); const s = document.createElement('small'); s.textContent = '进化'; li.append(s); }
+    else if (r.heal) { li.append(iconEl('heal', 32), '回复 30 气血'); }
+    else { const d = WEAPONS[r.id] || PASSIVES[r.id]; li.append(iconEl(r.id, 32), d.name, pipsEl(r.lv, WEAPONS[r.id] ? 5 : d.max, r.from)); }
     list.append(li);
-  }
-  if (!first.evo) Sound.levelUp();
-  $('#chestHint').textContent = '点击继续';
-  chestRes = null; chestAt = performance.now();
+  });
+  if (res[0] && res[0].evo) { Sound.evolve(); banner(`进化 · ${WEAPONS[res[0].evo].evo}`, true); } else Sound.levelUp();
+  show('chest');
 }
 function closeChest() {
   if (G.mode !== 'chest') return;
-  if (chestRes) { revealChest(); return; }
-  if (performance.now() - chestAt < 300) return;
+  if (performance.now() - chestAt < 350) return;
   hide('chest'); G.mode = 'play'; last = performance.now(); acc = 0;
 }
 
@@ -1158,20 +1187,37 @@ const INTRO_BEAMS = [
   [-1.9, -.55, '#ffb050'], [-1.1, -1.25, '#7ae8ff'], [-.35, -1.4, '#ffd860'], [.4, -1.4, '#d080ff'],
   [1.15, -1.2, '#ff7060'], [1.95, -.6, '#90f0b0'],
 ];
-const INTRO_FOCUS = { x: 0, y: 6 };
+const INTRO_FOCUS = { x: 0, y: 2 };
+// 禁地外等着的各派弟子：[精灵, x, y, 朝向]；韩立在 (-8, -18)
+const CROWD = [
+  ['tianque', -124, -44, 1], ['tianque', -100, -30, 1], ['jujian', -72, -46, 1], ['jujian', -48, -32, 1], ['lsjian', -140, -22, 1],
+  ['yanyue_f', 34, -44, -1], ['nangong', 54, -30, -1], ['yanyue_m', 76, -46, -1], ['yanyue_f', 98, -32, -1], ['yanyue_m', 120, -48, -1], ['lsdu', 140, -24, -1],
+];
+function spawnCrowd() {
+  npcs.length = 0;
+  for (const [look, x, y, face] of CROWD) npcs.push({ spr: look, look, crowd: true, x, y, px: x, py: y, face, down: false });
+}
+// 禁制一破，众人往禁地深处四散冲进去；冲出视野就消失
+function crowdRush() {
+  for (const n of npcs) if (n.crowd && n.tx === undefined) { n.tx = n.x * 1.7 + rand(-40, 40); n.ty = rand(440, 560); n.sp = rand(80, 100); n.leave = true; }
+}
 function introUpdate(dt) {
   G.introT += dt;
   const t = G.introT;
   if (t > .3 && t < 2.2 && Math.random() < .6) { const b = INTRO_BEAMS[(Math.random() * INTRO_BEAMS.length) | 0]; part(INTRO_FOCUS.x + rand(-6, 6), INTRO_FOCUS.y + rand(-6, 6), rand(-40, 40), rand(-40, 40), b[2], .4, 1); }
+  if (t > 2.6 && !P.auto) { crowdRush(); P.auto = [0, 64]; }
   if (t > 2.2 && !G.introBoom) {
     G.introBoom = true; G.flashT = .18; G.shake = 7; G.hitstop = .1;
     for (let i = 0; i < 70; i++) { const x = rand(-HALF, HALF); part(x, INTRO_FOCUS.y + rand(-3, 3), rand(-20, 20), rand(-60, 30), i % 2 ? '#9ad0ff' : '#e8f4ff', rand(.5, 1.1), Math.random() < .4 ? 2 : 1); }
     Sound.brickHit(); Sound.seed();
   }
-  if (t > 3.1) endIntro();
+  if (t > 4.4) endIntro();
 }
 function endIntro() {
   if (G.phase !== 'intro') return;
+  crowdRush(); G.introBoom = true;
+  P.auto = null; if (P.y < 50) { P.x = P.px = 0; P.y = P.py = 64; }
+  P.fx = 0; P.fy = 1;
   G.phase = 'roam'; hide('skipCs');
   story(STORY.opening, () => banner(isTouch ? '拖动屏幕任意处移动 · 法术自动施放' : 'WASD / 方向键移动 · 法术自动施放', false, '一路向下，深处有筑基灵药'));
 }
@@ -1418,7 +1464,7 @@ function drawWorld() {
     g.setTransform(1, 0, 0, 1, 0, 0);
     const T = NS.tile_forest.w, r0 = Math.floor(camT * S / T), r1 = Math.floor((camT + VH) * S / T), c0 = Math.floor(camL * S / T), c1 = Math.floor((camL + VW) * S / T);
     for (let r = r0; r <= r1; r++) {
-      const wy = r * T / S, t = NS[wy < 1600 ? 'tile_forest' : wy < 3200 ? 'tile_marsh' : 'tile_rock'].c;
+      const wy = r * T / S, t = (NS[wy < 0 || wy >= 3200 ? 'tile_rock' : wy < 1600 ? 'tile_forest' : 'tile_marsh'] || NS.tile_forest).c;
       for (let c = c0; c <= c1; c++) g.drawImage(t, ox + c * T, oy + r * T);
     }
     worldT();
@@ -1428,11 +1474,13 @@ function drawWorld() {
   }
   // 顶部：入口崖壁 + 李化元与金龙
   if (y0 < TOP_Y + 40) {
-    g.fillStyle = '#24161a'; g.fillRect(x0, y0, VW, Math.max(0, -14 - y0));
-    for (let x = Math.floor(x0 / 6) * 6; x < x1; x += 6) { g.fillStyle = (x / 6) % 2 ? '#3a2a2c' : '#4a3638'; g.fillRect(x, -16, 6, 4); }
+    g.fillStyle = '#24161a'; g.fillRect(x0, y0, VW, Math.max(0, OUTSIDE_TOP - y0));
+    for (let x = Math.floor(x0 / 6) * 6; x < x1; x += 6) { g.fillStyle = (x / 6) % 2 ? '#3a2a2c' : '#4a3638'; g.fillRect(x, OUTSIDE_TOP - 2, 6, 4); }
+    // 禁制破开后留下的残痕：入口一道淡光
+    if (G.phase !== 'intro' || G.introBoom) for (let x = Math.floor(x0 / 4) * 4; x < x1; x += 4) { g.fillStyle = (x / 4) % 3 ? 'rgba(140,200,255,.14)' : 'rgba(200,230,255,.26)'; g.fillRect(x, INTRO_FOCUS.y - 1, 4, 2); }
     const bob = Math.round(Math.sin(G.t * 1.5 + performance.now() / 900) * 1.5);
-    if (NS.li_dragon) { drawNS('rock_spire', 0, -104, -16); drawNS('rock_spire', 0, 104, -16, true); drawNS('li_dragon', Math.floor(performance.now() / 450), 0, -14 + bob); }
-    else { spr('dragon', 0, -42 + bob); spr('li', 4, -58 + bob, false); }
+    if (NS.li_dragon) { drawNS('rock_spire', 0, -112, OUTSIDE_TOP + 6); drawNS('rock_spire', 0, 112, OUTSIDE_TOP + 6, true); drawNS('li_dragon', Math.floor(performance.now() / 450), 0, DRAGON_Y + bob); }
+    else { spr('dragon', 0, DRAGON_Y - 28 + bob); spr('li', 4, DRAGON_Y - 44 + bob, false); }
   }
   // 装饰
   const C = 80;
@@ -1501,7 +1549,7 @@ function render(alpha) {
   const ax = lerp(P.px, P.x, alpha), ay = lerp(P.py, P.y, alpha);
   let cx = ax, cy = ay;
   if (G.shake > .4) { cx += rand(-G.shake, G.shake); cy += rand(-G.shake, G.shake); }
-  if (G.phase === 'roam' || G.phase === 'intro') cy = Math.max(cy, (NS.li_dragon ? -100 : -70) + VH / 2);
+  if (G.phase === 'roam' || G.phase === 'intro') cy = Math.max(cy, CAM_TOP + VH / 2);
   if (G.phase === 'cutscene') { cx = ARENA.x; cy = ARENA.y + 8; }
   camX = cx; camY = cy; camL = cx - VW / 2; camT = cy - VH / 2;
   ox = Math.round(LW / 2 - camX * S); oy = Math.round(LH / 2 - camY * S);
@@ -1797,6 +1845,7 @@ function startGame() {
   if (Sound.playing) Sound.stopMusic();
   Sound.setIntensity(0); Sound.startMusic();
   G.phase = 'intro'; G.introT = 0; G.introBoom = false; Sound.rumble();
+  spawnCrowd();
   show('skipCs');
 }
 function pause() {
