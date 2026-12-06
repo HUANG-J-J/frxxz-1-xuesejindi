@@ -70,7 +70,7 @@ button { font: inherit; cursor: pointer; }
 .home-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .home-row .ghost { background: rgba(26,14,20,.78); font-size: 13px; padding: 9px 2px; }
 .record { margin: 10px 0 0; text-align: center; font-size: 12px; opacity: .85; text-shadow: 1px 1px 0 #000; min-height: 1.4em; }
-.home-foot { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 70px); margin: 0; font-size: 11px; opacity: .45; }
+.home-foot { margin: 12px 0 0; font-size: 11px; opacity: .45; text-align: center; }
 .sheet { display: flex; flex-direction: column; max-height: calc((100vh - 140px) / var(--ui, 1)); text-align: left; }
 .sheet h2 { text-align: center; }
 .sheet-body { overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding-right: 4px; }

@@ -9,7 +9,7 @@ const OUTSIDE_TOP = -70, DRAGON_Y = -66, CAM_TOP = -150;
 // 毒瘴边：两侧各自弯曲（离中线 HALF-22 ～ HALF+22），伤害判定和画面用同一条线
 function edgeX(y, side) { return HALF + Math.sin(y * .011 + (side > 0 ? 0 : 2.1)) * 15 + Math.sin(y * .037 + (side > 0 ? 1.3 : 4)) * 7; }
 function inMiasma(x, y, pad = 0) { return Math.abs(x) > edgeX(y, x < 0 ? -1 : 1) - pad; }
-// 高低差：两侧贴边的台地（高出地面一块，南面是崖壁），人和妖物都过不去；往路中间伸，主路至少留 100 宽
+// 高低差（学星露谷）：两侧贴边的台地，高出地面一块。顶面能走，四周是边，南面崖壁靠路中间那头开一个台阶口，从这里上下
 const PLATS = [];
 function buildPlats() {
   PLATS.length = 0;
@@ -18,20 +18,42 @@ function buildPlats() {
     side = -side;
     const w = 150 + ((y * 131) % 61), h = 40 + ((y * 37) % 31), x0 = side < 0 ? -HALF - 30 : HALF + 30 - w;
     const bad = GATES.some(gt => Math.abs(gt.y - y) < 120) || Math.abs(y - FENG_Y) < 140 || HERB_SPOTS.some(([hx, hy]) => hx > x0 - 24 && hx < x0 + w + 24 && hy > y - 34 && hy < y + h + 44);
-    if (!bad) PLATS.push({ x: x0, y, w, h, f: 11 });
+    if (!bad) {
+      const p = { x: x0, y, w, h, f: 11, sw: 24 };
+      p.sx = side < 0 ? x0 + w - 40 : x0 + 16; // 台阶口在靠路中间那头
+      const T = 3, top = y + h; // 墙：北、西、东三条边 + 南面崖壁（台阶口处断开）
+      p.walls = [[x0, y - T, w, T], [x0 - T, y - T, T, h + p.f + T], [x0 + w, y - T, T, h + p.f + T], [x0, top, p.sx - x0, p.f], [p.sx + p.sw, top, x0 + w - p.sx - p.sw, p.f]];
+      PLATS.push(p);
+    }
     y += 300 + ((y * 7919) % 121);
   }
 }
 function inPlat(x, y, pad = 0) { for (const p of PLATS) if (x > p.x - pad && x < p.x + p.w + pad && y > p.y - pad && y < p.y + p.h + p.f + pad) return true; return false; }
-// 圆和台地的矩形碰撞：推出去
+// 圆和墙（矩形）碰撞：推到最近的一侧
+function pushRect(o, r, x, y, w, h) {
+  const bx1 = x + w, by1 = y + h, cx = clamp(o.x, x, bx1), cy = clamp(o.y, y, by1), dx = o.x - cx, dy = o.y - cy, d2 = dx * dx + dy * dy;
+  if (d2 >= r * r) return;
+  if (d2 > 1e-6) { const d = Math.sqrt(d2), k = (r - d) / d; o.x += dx * k; o.y += dy * k; }
+  else { const l = o.x - x, rr = bx1 - o.x, t = o.y - y, b = by1 - o.y, m = Math.min(l, rr, t, b); if (m === l) o.x = x - r; else if (m === rr) o.x = bx1 + r; else if (m === t) o.y = y - r; else o.y = by1 + r; }
+}
 function pushOut(o, r) {
   for (const p of PLATS) {
-    if (o.y < p.y - 24 || o.y > p.y + p.h + p.f + 24) continue;
-    const bx1 = p.x + p.w, by1 = p.y + p.h + p.f - 2, cx = clamp(o.x, p.x, bx1), cy = clamp(o.y, p.y, by1), dx = o.x - cx, dy = o.y - cy, d2 = dx * dx + dy * dy;
-    if (d2 >= r * r) continue;
-    if (d2 > 1e-6) { const d = Math.sqrt(d2), k = (r - d) / d; o.x += dx * k; o.y += dy * k; }
-    else { const l = o.x - p.x, rr = bx1 - o.x, t = o.y - p.y, b = by1 - o.y, m = Math.min(l, rr, t, b); if (m === l) o.x = p.x - r; else if (m === rr) o.x = bx1 + r; else if (m === t) o.y = p.y - r; else o.y = by1 + r; }
+    if (o.y < p.y - 24 || o.y > p.y + p.h + p.f + 24 || o.x < p.x - 24 || o.x > p.x + p.w + 24) continue;
+    for (const w of p.walls) pushRect(o, r, w[0], w[1], w[2], w[3]);
   }
+  solidPush(o, r);
+}
+// 站在哪块台地的顶面上（-1 = 地面）
+function levelOf(x, y) { for (let i = 0; i < PLATS.length; i++) { const p = PLATS[i]; if (x > p.x && x < p.x + p.w && y > p.y && y < p.y + p.h) return i; } return -1; }
+// 妖物认路：和目标不在同一层时，先走到台阶口
+function waypoint(o, tx, ty) {
+  const lo = levelOf(o.x, o.y), lt = levelOf(tx, ty);
+  if (lo === lt) return null;
+  const q = PLATS[lo >= 0 ? lo : lt], cx = q.sx + q.sw / 2, top = q.y + q.h, bot = top + q.f;
+  if (Math.abs(o.x - cx) > 260 || Math.abs(o.y - top) > 260) return null;
+  const inGap = o.x > q.sx + 3 && o.x < q.sx + q.sw - 3 && o.y > top - 12 && o.y < bot + 12;
+  if (lo >= 0) return inGap ? [cx, bot + 12] : [cx, top - 6];
+  return inGap ? [cx, top - 12] : [cx, bot + 9];
 }
 const LAIR = { x: 0, y: 4968 };
 const ARENA = { x: 0, y: 7000, r: 176 };
@@ -435,6 +457,10 @@ function updateEnemies(dt) {
       else if (e.fc) { const fx = e.fc[0] - e.x, fy = e.fc[1] - e.y, fd = Math.hypot(fx, fy) || 1; if (fd < 26) e.formT = 0; else { vx = fx / fd * e.fsp; vy = fy / fd * e.fsp; } }
       if (e.formT <= 0) e.fv = e.fc = null;
     }
+    if (G.phase === 'roam' && !e.def.boss && e.state !== 'dash' && !(e.formT > 0) && PLATS.length) {
+      const wp = waypoint(e, P.x, P.y);
+      if (wp) { const wx = wp[0] - e.x, wy = wp[1] - e.y, wd = Math.hypot(wx, wy) || 1; vx = wx / wd * sp; vy = wy / wd * sp; }
+    }
     if (e.cast > 0) e.cast -= dt;
     const sh = e.def.shot;
     if (sh && G.phase === 'roam' && (e.shotT -= dt) <= 0) {
@@ -670,9 +696,8 @@ function spawnProps() {
   for (let y = 170; y < BOTTOM_Y - 140; y += 120) {
     if (GATES.some(gt => Math.abs(y - gt.y) < 60) || Math.random() < .2) continue;
     const x = rand(-HALF + 50, HALF - 50), yy = y + rand(-30, 30), kind = yy < 1600 ? 'lantern' : yy < 3200 ? 'jar' : 'crystal';
-    if (!inPlat(x, yy, 10)) addProp(kind, x, yy);
-    const x2 = clamp(x + rand(-34, 34), -HALF + 30, HALF - 30), y2 = yy + rand(-26, 26);
-    if (Math.random() < .35 && !inPlat(x2, y2, 10)) addProp(kind, x2, y2);
+    if (inPlat(x, yy, 10) || solidNear(x, yy, 12) || enemies.live.some(e => e.def.prop && Math.hypot(e.x - x, e.y - yy) < 80)) continue;
+    addProp(kind, x, yy);
   }
 }
 function breakProp(e) {
@@ -1677,8 +1702,10 @@ function finish(won) {
 function worldT() { g.setTransform(S, 0, 0, S, ox, oy); }
 // GPT 出图还原后的精灵（dist/sprites.js）。每个是一条横排帧图，带翻转和闪白版本
 const NS = {};
+let SPR_LEFT = 1;
 function loadSprites() {
   const SP = window.SPRITES || {};
+  SPR_LEFT = Object.keys(SP).length;
   for (const k in SP) {
     const d = SP[k], img = new Image();
     img.onload = () => {
@@ -1688,6 +1715,7 @@ function loadSprites() {
       for (let i = 0; i < d.n; i++) { fg.save(); fg.translate((i + 1) * d.w, 0); fg.scale(-1, 1); fg.drawImage(c, i * d.w, 0, d.w, d.h, 0, 0, d.w, d.h); fg.restore(); }
       const white = (src, col = '#fff6e8') => { const w = mk(), wg = w.getContext('2d'); wg.drawImage(src, 0, 0); wg.globalCompositeOperation = 'source-in'; wg.fillStyle = col; wg.fillRect(0, 0, w.width, w.height); return w; };
       NS[k] = { ...d, c, f, wc: white(c), wf: white(f), gc: white(c, '#8a8a90'), gf: white(f, '#8a8a90') };
+      if (--SPR_LEFT === 0) decoMemo.clear();
     };
     img.src = d.src;
   }
@@ -1762,11 +1790,41 @@ function hash(ix, iy, s) { let h = (ix * 374761393 + iy * 668265263 + s * 224682
 const DECO = ['tree', 'tree', 'rock', 'bones', 'rock', 'tree'];
 // 图集景物：雾林 / 浅滩 / 碎岩谷；高的东西挡路时多跳过一些
 const DECO_NS = [
-  ['pine_old', 'pine_blue', 'tree_leafy', 'shrub_flower', 'ferns', 'pine_blue', 'ferns', 'reeds'],
-  ['reeds', 'ferns', 'rock_fern', 'pine_blue', 'shrub_flower', 'reeds', 'bones', 'rock_pair'],
+  ['pine_old', 'pine_blue', 'tree_leafy', 'shrub_flower', 'ferns', 'pine_blue', 'rock_spire', 'reeds', 'rock_slab'],
+  ['reeds', 'ferns', 'rock_fern', 'pine_blue', 'shrub_flower', 'rock_spire', 'bones', 'rock_pair', 'rock_slab'],
   ['rock_spire', 'rock_slab', 'rock_pair', 'stele', 'column_broken', 'bones', 'rubble', 'rock_fern'],
 ];
 const DECO_TALL = new Set(['pine_old', 'pine_blue', 'tree_leafy', 'rock_spire', 'stele', 'column_broken']);
+// 实心景物：碰撞只算树干 / 石底一小圈（半径，世界单位）；图集有 rock_big_<区域> 就混进大石头
+const DECO_SOLID = { pine_old: 6, pine_blue: 4, tree_leafy: 5, tree_big_forest: 8, tree_big_marsh: 7, tree_big_rock: 7, rock_spire: 10, rock_slab: 9, stele: 6, column_broken: 7, rock_big_forest: 13, rock_big_marsh: 13, rock_big_rock: 13 };
+const ROCK_BIG = ['rock_big_forest', 'rock_big_marsh', 'rock_big_rock'], ROCKISH = new Set(['rock_spire', 'rock_slab', 'rock_pair', 'rock_fern']);
+// 第 (ix, iy) 格的景物（画和碰撞共用同一套）；图集没加载完返回 null
+const decoMemo = new Map();
+function decoAt(ix, iy) {
+  const key = ix * 100000 + iy; if (decoMemo.has(key)) return decoMemo.get(key);
+  if (!NS.pine_old) return null;
+  let d = null;
+  const C = 80, x = ix * C + 10 + hash(ix, iy, 3) * (C - 20), y = iy * C + 10 + hash(ix, iy, 4) * (C - 20);
+  if (!(iy < 1 || hash(ix, iy, 1) > .5 || Math.abs(x) > HALF + 60 || y > BOTTOM_Y - 10 || inPlat(x, y, 6) || (Math.abs(x - LAIR.x) < 50 && y > LAIR.y - 60) || GATES.some(gt => Math.abs(y - gt.y) < 24) || HERB_SPOTS.some(([hx, hy]) => Math.hypot(hx - x, hy - y) < 26))) {
+    const z = y < 1600 ? 0 : y < 3200 ? 1 : 2, list = DECO_NS[z]; let k = list[(hash(ix, iy, 2) * list.length) | 0];
+    if (DECO_TALL.has(k) && NS[BIG_NS[z]] && hash(ix, iy, 7) < .4) k = BIG_NS[z];
+    if (ROCKISH.has(k) && NS[ROCK_BIG[z]] && hash(ix, iy, 8) < .4) k = ROCK_BIG[z];
+    const blocky = DECO_TALL.has(k) || DECO_SOLID[k];
+    if (!(blocky && Math.abs(x) < HALF - 10 && hash(ix, iy, 6) < .6)) d = { k, x, y, flip: hash(ix, iy, 5) < .5, r: DECO_SOLID[k] || 0 };
+  }
+  if (SPR_LEFT === 0) decoMemo.set(key, d);
+  return d;
+}
+function solidPush(o, r) {
+  const C = 80, ix0 = Math.floor((o.x - 30) / C), ix1 = Math.floor((o.x + 30) / C), iy0 = Math.floor((o.y - 30) / C), iy1 = Math.floor((o.y + 30) / C);
+  for (let iy = iy0; iy <= iy1; iy++) for (let ix = ix0; ix <= ix1; ix++) {
+    const d = decoAt(ix, iy); if (!d || !d.r) continue;
+    const dx = o.x - d.x, dy = o.y - (d.y - 2), rr = d.r + r, d2 = dx * dx + dy * dy;
+    if (d2 >= rr * rr) continue;
+    const dd = Math.sqrt(d2) || .01, k = (rr - dd) / dd; o.x += (dx || .01) * k; o.y += dy * k;
+  }
+}
+function solidNear(x, y, pad) { const C = 80; for (let iy = Math.floor(y / C) - 1; iy <= Math.floor(y / C) + 1; iy++) for (let ix = Math.floor(x / C) - 1; ix <= Math.floor(x / C) + 1; ix++) { const d = decoAt(ix, iy); if (d && d.r && Math.hypot(d.x - x, d.y - y) < d.r + pad) return true; } return false; }
 const drawList = [];
 
 function drawWorld() {
@@ -1802,16 +1860,10 @@ function drawWorld() {
   // 装饰
   const C = 80;
   for (let iy = Math.floor(y0 / C) - 1; iy <= Math.floor(y1 / C) + 1; iy++) for (let ix = Math.floor(x0 / C) - 1; ix <= Math.floor(x1 / C) + 1; ix++) {
+    if (NS.pine_old) { const d = decoAt(ix, iy); if (d) drawNS(d.k, 0, d.x, d.y, d.flip); continue; }
     if (iy < 1 || hash(ix, iy, 1) > .5) continue;
     const x = ix * C + 10 + hash(ix, iy, 3) * (C - 20), y = iy * C + 10 + hash(ix, iy, 4) * (C - 20);
     if (Math.abs(x) > HALF + 60 || y > BOTTOM_Y - 10 || inPlat(x, y, 6) || (Math.abs(x - LAIR.x) < 50 && y > LAIR.y - 60) || GATES.some(gt => Math.abs(y - gt.y) < 24)) continue;
-    if (NS.pine_old) {
-      const z = y < 1600 ? 0 : y < 3200 ? 1 : 2, list = DECO_NS[z]; let k = list[(hash(ix, iy, 2) * list.length) | 0];
-      if (DECO_TALL.has(k) && NS[BIG_NS[z]] && hash(ix, iy, 7) < .4) k = BIG_NS[z];
-      if (DECO_TALL.has(k) && Math.abs(x) < HALF - 10 && hash(ix, iy, 6) < .6) continue;
-      drawNS(k, 0, x, y, hash(ix, iy, 5) < .5);
-      continue;
-    }
     const k = DECO[(hash(ix, iy, 2) * DECO.length) | 0];
     if (k === 'tree' && Math.abs(x) < HALF - 10 && hash(ix, iy, 6) < .5) continue;
     spr(k, x, y, hash(ix, iy, 5) < .5);
@@ -1847,7 +1899,7 @@ function drawWorld() {
   }
 }
 // ---- 地面细节：草丛、小花、碎石、水洼、裂纹、青苔（图集有 decal_<种类> 就用图，没有就程序画）----
-const DECAL = [['grass', 'flower', 'grass', 'pebble', 'moss'], ['grass', 'puddle', 'pebble', 'moss', 'grass'], ['pebble', 'crack', 'pebble', 'moss', 'crack']];
+const DECAL = [['grass', 'grass', 'flower', 'moss', 'grass'], ['grass', 'puddle', 'moss', 'grass', 'flower'], ['moss', 'crack', 'grass', 'pebble', 'moss']];
 const DECAL_ALL = ['grass', 'flower', 'pebble', 'moss', 'puddle', 'crack'];
 function drawGroundDetail(x0, y0, x1, y1) {
   const C = 18, fast = DECAL_ALL.every(k => NS['decal_' + k]);
@@ -1857,7 +1909,7 @@ function drawGroundDetail(x0, y0, x1, y1) {
     const wy = iy * C; if (wy < OUTSIDE_TOP || wy > BOTTOM_Y + 20) continue;
     const z = wy < 0 || wy >= 3200 ? 2 : wy < 1600 ? 0 : 1;
     for (let ix = Math.floor(x0 / C); ix <= Math.floor(x1 / C); ix++) {
-      const h = hash(ix, iy, 31); if (h > .42) continue;
+      const h = hash(ix, iy, 31); if (h > .16) continue;
       const k = DECAL[z][(hash(ix, iy, 32) * 5) | 0], x = Math.round(ix * C + hash(ix, iy, 33) * C), y = Math.round(wy + hash(ix, iy, 34) * C);
       if (fast) { const d = NS['decal_' + k]; g.drawImage(h < .2 ? d.f : d.c, 0, 0, d.w, d.h, Math.round(ox + x * S - d.w / 2), Math.round(oy + y * S) - d.h, d.w, d.h); continue; }
       if (NS['decal_' + k]) { drawNS('decal_' + k, 0, x, y, h < .2); continue; }
@@ -1899,7 +1951,7 @@ function drawPlats(y0, y1) {
     if (p.y + p.h + p.f + 12 < y0 || p.y - 40 > y1) continue;
     const z = p.y < 1600 ? 0 : p.y < 3200 ? 1 : 2, H2 = p.h + p.f, ns = NS['plateau_' + ['forest', 'marsh', 'rock'][z]];
     g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(p.x + 5, p.y + H2, p.w, 6); g.fillRect(p.x + p.w, p.y + 7, 5, H2 - 1);
-    if (ns) { g.drawImage(ns.c, 0, 0, ns.w, ns.h, p.x, p.y, p.w, H2); continue; }
+    if (ns) { g.drawImage(ns.c, 0, 0, ns.w, ns.h, p.x, p.y, p.w, H2); drawStairs(p); continue; }
     const t = NS[['tile_forest', 'tile_marsh', 'tile_rock'][z]];
     g.save(); g.beginPath(); g.rect(p.x, p.y, p.w, p.h); g.clip();
     if (t) { const tw = t.w / S; for (let yy = p.y; yy < p.y + p.h; yy += tw) for (let xx = p.x; xx < p.x + p.w; xx += tw) g.drawImage(t.c, xx, yy, tw, tw); }
@@ -1912,10 +1964,19 @@ function drawPlats(y0, y1) {
     if (ce) { const tw = ce.w / S; for (let x = p.x; x < p.x + p.w; x += tw) { const w = Math.min(tw, p.x + p.w - x); g.drawImage(ce.c, 0, Math.round(ce.h * .25), Math.max(1, Math.round(w * S)), Math.round(ce.h * .6), x, p.y + p.h, w, p.f); } }
     else { g.fillStyle = '#3a2e30'; g.fillRect(p.x, p.y + p.h, p.w, p.f); }
     g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(p.x, p.y + p.h, p.w, 1);
+    drawStairs(p);
     // 台上立一两样东西，看得出是高处
     const list = SIDE_NS[z];
     for (let i = 0; i < 2; i++) { const k = list[(hash(i, p.y, 54) * 4) | 0], x = p.x + 16 + hash(i, p.y, 55) * (p.w - 32), y = p.y + p.h * (.45 + i * .3); if (NS[k] && hash(i, p.y, 56) < .8) drawNS(k, 0, x, y, i % 2 === 1); }
   }
+}
+function drawStairs(p) {
+  const top = p.y + p.h, ns = NS.plateau_stairs;
+  if (ns) { g.drawImage(ns.c, 0, 0, ns.w, ns.h, p.sx, top - 4, p.sw, p.f + 8); return; }
+  // 程序画：4 级石阶，两侧短石栏
+  g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(p.sx - 1, top - 3, p.sw + 2, p.f + 6);
+  for (let i = 0; i < 4; i++) { const y = top - 2 + i * (p.f + 4) / 4; g.fillStyle = i % 2 ? '#8a8078' : '#a49a90'; g.fillRect(p.sx, Math.round(y), p.sw, Math.ceil((p.f + 4) / 4)); g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(p.sx, Math.round(y) + Math.ceil((p.f + 4) / 4) - 1, p.sw, 1); }
+  g.fillStyle = '#5a524c'; g.fillRect(p.sx - 2, top - 4, 2, p.f + 8); g.fillRect(p.sx + p.sw, top - 4, 2, p.f + 8);
 }
 function cliffY(x) { return BOTTOM_Y + 24 + Math.round(Math.sin(x * .05) * 5 + Math.sin(x * .13 + 1) * 3 + hash(Math.floor(x / 6), 9, 7) * 3); }
 function drawCliff(x0, x1, y1) {
