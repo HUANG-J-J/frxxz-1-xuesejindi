@@ -17,9 +17,11 @@ button { font: inherit; cursor: pointer; }
 #clock { margin-left: auto; opacity: .85; }
 #pauseBtn { pointer-events: auto; background: rgba(0,0,0,.45); color: #f3e6d0; border: 1px solid #f3e6d0; padding: 2px 9px; font-size: 13px; }
 #slots { display: flex; gap: 4px; margin-top: 5px; flex-wrap: wrap; }
-.slot { position: relative; width: 22px; height: 22px; display: grid; place-items: center; background: #8a2028; color: #fff3e0; font-size: 13px; border: 1px solid #000; }
-.slot.passive { background: #34506a; width: 18px; height: 18px; font-size: 11px; }
-.slot.evo { background: #c89020; box-shadow: 0 0 0 1px #ffe080; }
+.slot { position: relative; width: 26px; height: 26px; display: grid; place-items: center; background: rgba(42,26,32,.85); color: #fff3e0; font-size: 13px; border: 1px solid #000; box-shadow: 0 0 0 1px #8a6a4a; }
+.slot .icon { width: 22px; height: 22px; }
+.slot.passive { width: 22px; height: 22px; font-size: 11px; box-shadow: 0 0 0 1px #4a6a8a; }
+.slot.passive .icon { width: 18px; height: 18px; }
+.slot.evo { background: rgba(120,80,10,.9); box-shadow: 0 0 0 1px #ffe080, 0 0 6px #ffd060; }
 .slot b { position: absolute; right: -3px; bottom: -4px; font-size: 9px; color: #ffe080; }
 #bossbar { margin: 8px auto 0; width: min(92%, 420px); text-align: center; font-size: 13px; }
 #bossbar .bar { height: 7px; background: #000; border: 1px solid #000; margin-top: 2px; }
@@ -27,6 +29,10 @@ button { font: inherit; cursor: pointer; }
 #warn { margin: 8px auto 0; width: max-content; padding: 2px 10px; background: rgba(40,90,30,.85); border: 1px solid #9ae07a; font-size: 13px; }
 #streak { position: absolute; right: 10px; top: calc(env(safe-area-inset-top) + 58px); font-size: 15px; color: #ffd060; font-weight: 700; }
 
+#say { position: fixed; left: 0; top: 0; max-width: 230px; padding: 5px 9px; background: rgba(26,14,20,.92); border: 1px solid #000; box-shadow: 0 0 0 1px #8a6a4a; pointer-events: none; text-align: center; z-index: 3; }
+#say p { margin: 0; font-size: 14px; color: #ffe8c0; line-height: 1.4; }
+#say small { display: block; font-size: 12px; color: #9ad8ff; margin-top: 2px; line-height: 1.35; }
+#say small:empty { display: none; }
 #banner { position: fixed; left: 50%; top: 28%; transform: translate(-50%, -8px); opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none;
   text-align: center; text-shadow: 2px 2px 0 #000; white-space: nowrap; font-size: 18px; }
 #banner.show { opacity: 1; transform: translate(-50%, 0); }

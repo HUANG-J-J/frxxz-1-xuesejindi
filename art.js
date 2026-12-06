@@ -305,7 +305,7 @@ const ART = (() => {
     S.tile1 = { c: tile('#5e3a36', '#4a2c2a', '#74504a', '#7a4a40', 11) };
     S.tile2 = { c: tile('#4a2e3a', '#3a222e', '#5e3c4a', '#6a3a5a', 13) };
     S.fog = { c: fog(5) };
-    S.arena = { c: arenaFloor(128) };
+    S.arena = { c: arenaFloor(176) };
     for (const n of ['han', 'li', 'nangong', 'feng']) S['p_' + n] = { c: portrait(n) };
   }
   return { S, build };
