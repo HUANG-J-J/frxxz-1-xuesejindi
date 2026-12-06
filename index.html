@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#1a1014">
+  <meta name="description" content="《凡人修仙传》同人二创：韩立孤身闯血色禁地，夺筑基灵药，斗封岳、战墨蛟。">
+  <title>血色禁地</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="data.js"></script>
+  <script defer src="art.js"></script>
+  <script defer src="sprites.js"></script>
+  <script defer src="audio.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body>
+  <canvas id="screen" tabindex="0" aria-label="血色禁地"></canvas>
+
+  <div id="hud" hidden>
+    <div class="xpbar"><i id="xpfill"></i></div>
+    <div class="hudrow">
+      <span id="realm"></span>
+      <span id="clock">00:00</span>
+      <span id="kills"></span>
+      <button id="pauseBtn" type="button" aria-label="暂停">❚❚</button>
+    </div>
+    <div id="slots"></div>
+    <div id="bossbar" hidden><span id="bossname"></span><div class="bar"><i id="bossfill"></i></div></div>
+    <div id="warn" hidden></div>
+    <div id="streak"></div>
+  </div>
+  <div id="banner" aria-live="polite"></div>
+
+  <section id="title" class="panel">
+    <div class="box title-box">
+      <h1>血色禁地</h1>
+      <p class="fan">《凡人修仙传》同人二创 · 非官方 · 不盈利</p>
+      <p class="tag">韩立孤身入禁地。妖兽横行、各派厮杀，夺下筑基灵药，活着出去。</p>
+      <button id="startBtn" class="primary" type="button">入禁地</button>
+      <button class="sound-btn ghost" type="button" aria-pressed="true">声音：开</button>
+      <p id="keysHint" class="hint"></p>
+    </div>
+  </section>
+
+  <section id="story" class="dlg-layer" hidden>
+    <div class="dlg">
+      <canvas id="portrait" width="48" height="40"></canvas>
+      <div class="dlg-text"><b id="who"></b><p id="line"></p><small>点击继续</small></div>
+    </div>
+    <button id="skipBtn" class="skip" type="button">跳过剧情</button>
+  </section>
+  <button id="skipCs" class="skip" type="button" hidden>跳过剧情</button>
+
+  <section id="levelup" class="panel" hidden>
+    <div class="box">
+      <h2>悟得新法</h2>
+      <div id="cards"></div>
+    </div>
+  </section>
+
+  <section id="chest" class="panel" hidden>
+    <div class="box chest-box">
+      <h2 id="chestTitle">储物袋</h2>
+      <div id="chestSpin" class="seal big">?</div>
+      <ul id="chestList"></ul>
+      <p class="hint" id="chestHint">点击跳过</p>
+    </div>
+  </section>
+
+  <section id="pause" class="panel" hidden>
+    <div class="box">
+      <h2>打坐调息</h2>
+      <ul id="techList"></ul>
+      <button id="resumeBtn" class="primary" type="button">继续</button>
+      <button id="restartBtn" class="ghost" type="button">重入禁地</button>
+      <button class="sound-btn ghost" type="button" aria-pressed="true">声音：开</button>
+    </div>
+  </section>
+
+  <section id="over" class="panel" hidden>
+    <div class="box">
+      <h2 id="overTitle"></h2>
+      <p id="overNote" class="hint"></p>
+      <dl id="stats"></dl>
+      <button id="retryBossBtn" class="primary" type="button" hidden>从墨蛟战重来</button>
+      <button id="againBtn" class="primary" type="button">重入禁地</button>
+    </div>
+  </section>
+
+  <div id="fade"><p id="fadeText"></p></div>
+</body>
+</html>
