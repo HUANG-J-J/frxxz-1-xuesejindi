@@ -9,6 +9,30 @@ const OUTSIDE_TOP = -70, DRAGON_Y = -66, CAM_TOP = -150;
 // 毒瘴边：两侧各自弯曲（离中线 HALF-22 ～ HALF+22），伤害判定和画面用同一条线
 function edgeX(y, side) { return HALF + Math.sin(y * .011 + (side > 0 ? 0 : 2.1)) * 15 + Math.sin(y * .037 + (side > 0 ? 1.3 : 4)) * 7; }
 function inMiasma(x, y, pad = 0) { return Math.abs(x) > edgeX(y, x < 0 ? -1 : 1) - pad; }
+// 高低差：两侧贴边的台地（高出地面一块，南面是崖壁），人和妖物都过不去；往路中间伸，主路至少留 100 宽
+const PLATS = [];
+function buildPlats() {
+  PLATS.length = 0;
+  let side = 1, y = 380;
+  while (y < BOTTOM_Y - 260) {
+    side = -side;
+    const w = 150 + ((y * 131) % 61), h = 40 + ((y * 37) % 31), x0 = side < 0 ? -HALF - 30 : HALF + 30 - w;
+    const bad = GATES.some(gt => Math.abs(gt.y - y) < 120) || Math.abs(y - FENG_Y) < 140 || HERB_SPOTS.some(([hx, hy]) => hx > x0 - 24 && hx < x0 + w + 24 && hy > y - 34 && hy < y + h + 44);
+    if (!bad) PLATS.push({ x: x0, y, w, h, f: 11 });
+    y += 300 + ((y * 7919) % 121);
+  }
+}
+function inPlat(x, y, pad = 0) { for (const p of PLATS) if (x > p.x - pad && x < p.x + p.w + pad && y > p.y - pad && y < p.y + p.h + p.f + pad) return true; return false; }
+// 圆和台地的矩形碰撞：推出去
+function pushOut(o, r) {
+  for (const p of PLATS) {
+    if (o.y < p.y - 24 || o.y > p.y + p.h + p.f + 24) continue;
+    const bx1 = p.x + p.w, by1 = p.y + p.h + p.f - 2, cx = clamp(o.x, p.x, bx1), cy = clamp(o.y, p.y, by1), dx = o.x - cx, dy = o.y - cy, d2 = dx * dx + dy * dy;
+    if (d2 >= r * r) continue;
+    if (d2 > 1e-6) { const d = Math.sqrt(d2), k = (r - d) / d; o.x += dx * k; o.y += dy * k; }
+    else { const l = o.x - p.x, rr = bx1 - o.x, t = o.y - p.y, b = by1 - o.y, m = Math.min(l, rr, t, b); if (m === l) o.x = p.x - r; else if (m === rr) o.x = bx1 + r; else if (m === t) o.y = p.y - r; else o.y = by1 + r; }
+  }
+}
 const LAIR = { x: 0, y: 4968 };
 const ARENA = { x: 0, y: 7000, r: 176 };
 const FENG_Y = 2500;
@@ -18,6 +42,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const TAU = Math.PI * 2;
+buildPlats();
 
 // ---------- 画布 ----------
 const screen = $('#screen'), sctx = screen.getContext('2d', { alpha: false });
@@ -36,6 +61,7 @@ function resize() {
   S = Math.min(LW, LH) / VIEW_WORLD; VW = LW / S; VH = LH / S;
   low.width = LW; low.height = LH;
   g.imageSmoothingEnabled = false; sctx.imageSmoothingEnabled = false;
+  document.documentElement.style.setProperty('--ui', clamp(Math.min(W, H) / 560, 1, 1.8).toFixed(3));
 }
 let winN = 0, winSum = 0, fastWins = 0, upWindows = 3, sinceUp = Infinity;
 function sampleFrame(dt) {
@@ -134,9 +160,9 @@ function resetGame() {
     phase: 'roam', t: 0, level: 1, xp: 0, xpNext: xpNeed(1), kills: 0, lv: {}, evo: {}, wlist: [], boots: false, pending: 0, chests: [],
     spawnAcc: 0, eliteT: 50, eliteFlip: 0, formT: 35, formN: 0, propN: 0, hitstop: 0, shake: 0, hurtT: 0, hurtA: 0, streak: 0, streakT: 0, pickStep: 0, pickT: 0, flashT: 0,
     miasmaT: 0, gateMsgT: 0, fengSpawned: false, fengDead: false, feng: null, boss: null, gatherT: 0, cs: null, snapshot: null, stamp: 1,
-    maxDepth: 0, endT: 0, bossDeathT: 0, lairTriggered: false, died: false, herbs: [0, 0, 0], say: null, deepMark: 0, deepT: 0, capSayT: 0,
+    maxDepth: 0, endT: 0, bossDeathT: 0, lairTriggered: false, died: false, herbs: [0, 0, 0], say: null, deepMark: 0, deepT: 0, capSayT: 0, umbHits: 0, miasSayT: 0, end: null,
   });
-  JIAO.segs.length = 0; JIAO.shed = null;
+  JIAO.segs.length = 0; JIAO.shed = null; JIAO.corpse = null;
   applyUpgrade('blink', true);
   recompute(); P.hp = P.maxHp;
   G.propN = 0; spawnProps();
@@ -200,22 +226,22 @@ function formation() {
   if (k === 'ring') {
     const n = Math.min(room, [26, 20, 16][z]), R = Math.hypot(VW, VH) / 2 + 6, cx = P.x, cy = P.y;
     for (let i = 0; i < n; i++) { const a = i / n * TAU, e = one(cx + Math.cos(a) * R, Math.max(TOP_Y, cy + Math.sin(a) * R)); e.fc = [cx, cy]; e.fsp = 24; }
-    banner('被妖兽围住了', false, '往外冲，别等它们收拢');
+    say('（被围住了……得趁它们没收拢冲出去。）', '', 2.6);
   } else if (k === 'stream') {
     const side = Math.random() < .5 ? -1 : 1, n = Math.min(room, z === 0 ? 24 : 18), x0 = P.x + side * (VW / 2 + 16);
     for (let i = 0; i < n; i++) { const row = i % 3, e = one(x0 + side * ((i / 3) | 0) * 12, P.y - 40 + row * 40 + rand(-6, 6)); e.fv = [-side * (type === 'rat' ? 78 : 66), 0]; }
-    banner('兽潮横穿', false, side < 0 ? '从左边冲过来了' : '从右边冲过来了');
+    say(side < 0 ? '（兽潮从左边冲过来了，避开它们的路。）' : '（兽潮从右边冲过来了，避开它们的路。）', '', 2.6);
   } else {
     const n = Math.min(room, 9), y0 = P.y + VH / 2 + 14;
     for (let i = 0; i < n; i++) { const e = one(P.x + ((i % 3) - 1) * 18, y0 + ((i / 3) | 0) * 16); e.fv = [0, -40]; }
-    banner('推山兽群冲上来了', false, '从下方压过来');
+    say('（推山兽群……从下面压上来了。）', '', 2.6);
   }
 }
 function spawnFeng() {
   G.fengSpawned = true;
   const e = spawnEnemy('feng', clamp(P.x * .5, -120, 120), P.y + 90);
   G.feng = e;
-  banner('封岳：「又一个送死的。」');
+  say('又一个送死的。', '', 2.4, 'feng');
   Sound.telegraph(); hudCache.boss = null;
 }
 
@@ -270,6 +296,7 @@ function step() {
   Sound.setIntensity(intense);
   if (G.phase === 'gather' && (G.gatherT -= dt) <= 0) endGather();
   if (G.phase === 'won' && (G.bossDeathT -= dt) <= 0) startEnding();
+  if (G.phase === 'ending' && G.end) endUpdate(dt);
   if (G.mode === 'play' && G.phase !== 'cutscene' && G.phase !== 'ending') {
     if (G.chests.length) openChest(G.chests.shift());
     else if (G.pending > 0 && G.phase !== 'won' && G.phase !== 'cutscene' && G.phase !== 'ending') openLevelUp();
@@ -303,8 +330,10 @@ function updatePlayer(dt) {
     P.y = Math.max(TOP_Y, Math.min(BOTTOM_Y, P.y));
     P.x = clamp(P.x, -HALF - 90, HALF + 90);
     for (const gt of GATES) if (!gateOpen(gt) && P.y > gt.y - 5 && P.py <= gt.y - 5 + .01) { P.y = gt.y - 5; gateMsg(gt); }
+    pushOut(P, P.hr + 2);
     G.maxDepth = Math.max(G.maxDepth, P.y);
-    // 毒瘴：停留越久扣得越快
+    // 毒瘴：停留越久扣得越快；靠近或踩进去时韩立提一句
+    if (inMiasma(P.x, P.y, 20) && !(G.miasSayT > G.t)) { G.miasSayT = G.t + 20; say(inMiasma(P.x, P.y) ? '（瘴气有毒，不能久待！）' : '（再往外就是毒瘴了。）', '', 2.2); }
     if (inMiasma(P.x, P.y)) {
       G.miasmaT += dt;
       const dps = 4 * Math.pow(2, G.miasmaT / .7);
@@ -327,16 +356,16 @@ function updatePlayer(dt) {
 }
 function gateOpen(gt) { return gt.feng ? G.fengDead : G.level >= gt.need; }
 function gateMsg(gt) {
-  if (G.t - G.gateMsgT < 2) return;
+  if (G.t - G.gateMsgT < 4) return;
   G.gateMsgT = G.t; Sound.gateBuzz();
-  banner(gt.feng ? '禁制：击败封岳才能解开' : `禁制：需${realmText(gt.need).split(' ')[0]}`, false, `当前 ${realmText(G.level)}`);
+  say(gt.feng ? '（禁制还封着……得先解决封岳。）' : `（这道禁制，修到${realmText(gt.need).split(' ')[0]}才进得去。）`, `现在是${realmText(G.level)}`, 3);
 }
 function hurtPlayer(dmg, fx_, fy, opts) {
   if (P.inv > 0 || P.hidden || G.mode !== 'play' || G.phase === 'won' || G.phase === 'cutscene' || P.hp <= 0) return;
   if (Math.random() < G.dodge) { P.inv = .25; Sound.dodge(); floatText(P.x, P.y - 10, '闪'); return; }
   if (P.hp < P.maxHp * .25) dmg *= .7; // 残血暗中减伤
   if (P.hp - dmg <= 0 && P.hp > P.maxHp * .1 && P.guardCd <= 0) {
-    P.hp = 1; P.guardCd = 45; P.inv = 1.4; banner('护体灵光'); burst(P.x, P.y, '#ffe080', 18, 70);
+    P.hp = 1; P.guardCd = 45; P.inv = 1.4; say('（好险……护体灵光替我挡了这一下。）', '', 2.4); burst(P.x, P.y, '#ffe080', 18, 70);
   } else { P.hp -= dmg; P.inv = .5; }
   G.hurtT = .45; G.hurtA = Math.atan2(fy - P.y, fx_ - P.x);
   G.shake = Math.max(G.shake, 3); G.hitstop = Math.max(G.hitstop, .05);
@@ -419,7 +448,7 @@ function updateEnemies(dt) {
     e.x += (vx + e.kx) * dt; e.y += (vy + e.ky) * dt;
     e.kx *= .84; e.ky *= .84;
     if (Math.abs(vx) > 1) e.face = vx < 0 ? -1 : 1;
-    if (G.phase === 'roam' && e.y < TOP_Y - 20) e.y = TOP_Y - 20;
+    if (G.phase === 'roam') { if (e.y < TOP_Y - 20) e.y = TOP_Y - 20; if (!e.def.boss) pushOut(e, e.r); }
     if (d < e.r + P.hr && e.def.ai !== 'jiao') hurtPlayer(e.dmg, e.x, e.y);
   }
 }
@@ -453,7 +482,7 @@ function fengAI(e, dt, dx, dy, d, sp) {
 }
 
 // ---------- 墨蛟 ----------
-const JIAO = { segs: [], shed: null };
+const JIAO = { segs: [], shed: null, corpse: null };
 const SEG_N = 12, SEG_SP = 7;
 function spawnJiao() {
   const e = spawnEnemy('jiao', ARENA.x, ARENA.y);
@@ -569,7 +598,7 @@ function hitEnemy(e, dmg, kx, ky, cls, stamp) {
   if (e.owner) { e = e.owner; kx = ky = 0; }
   if (e.dead || e.inv) return false;
   if (stamp) { if (e.stamp === stamp) return false; e.stamp = stamp; }
-  if (e.type === 'feng' && e.umb && cls === 'ranged') { e.flash = .05; Sound.deflect(); part(e.x + rand(-6, 6), e.y - 4, rand(-30, 30), -30, '#ffe080', .25, 1); return false; }
+  if (e.type === 'feng' && e.umb && cls === 'ranged') { e.flash = .05; Sound.deflect(); if (++G.umbHits === 10) say('（这黄罗伞，飞剑法器一概打不进……）', '贴身打他，或者用天雷子、金光砖', 4.5); part(e.x + rand(-6, 6), e.y - 4, rand(-30, 30), -30, '#ffe080', .25, 1); return false; }
   let v = dmg;
   if (e.type === 'feng' && cls === 'heavy') v *= 5;
   if (e.stoneT > 0) v *= .4;
@@ -615,6 +644,7 @@ function killEnemy(e) {
     G.boss = null; G.shake = 10; G.flashT = .15; G.phase = 'won'; G.bossDeathT = 1.6;
     puddles.length = 0; ebullets.clear(); for (const f of fx.live) if (f.kind === 'net') f.dead = true;
     for (const s of JIAO.segs) burst(s.x, s.y, '#22363a', 6, 60);
+    JIAO.corpse = { segs: JIAO.segs.map(s => ({ x: s.x, y: s.y })), ang: e.ang, p2: e.phase2 };
     Sound.roar(); hudCache.boss = null;
     return;
   }
@@ -640,8 +670,9 @@ function spawnProps() {
   for (let y = 170; y < BOTTOM_Y - 140; y += 120) {
     if (GATES.some(gt => Math.abs(y - gt.y) < 60) || Math.random() < .2) continue;
     const x = rand(-HALF + 50, HALF - 50), yy = y + rand(-30, 30), kind = yy < 1600 ? 'lantern' : yy < 3200 ? 'jar' : 'crystal';
-    addProp(kind, x, yy);
-    if (Math.random() < .35) addProp(kind, clamp(x + rand(-34, 34), -HALF + 30, HALF - 30), yy + rand(-26, 26));
+    if (!inPlat(x, yy, 10)) addProp(kind, x, yy);
+    const x2 = clamp(x + rand(-34, 34), -HALF + 30, HALF - 30), y2 = yy + rand(-26, 26);
+    if (Math.random() < .35 && !inPlat(x2, y2, 10)) addProp(kind, x2, y2);
   }
 }
 function breakProp(e) {
@@ -692,7 +723,7 @@ function drawProp(e) {
 function useOrb(kind) {
   if (kind === 'lingzhu') {
     for (const d of drops.live) if (d.kind === 'gem') { d.pull = true; d.sp = Math.max(d.sp, 120); }
-    banner('聚灵珠', false, '四周灵气尽数收来'); Sound.evolve(); burst(P.x, P.y, '#9af0d0', 16, 70);
+    say('（聚灵珠……四周的灵气都过来了。）', '', 2.2); Sound.evolve(); burst(P.x, P.y, '#9af0d0', 16, 70);
     return;
   }
   G.flashT = .18; Sound.seed(); Sound.brickHit();
@@ -701,7 +732,7 @@ function useOrb(kind) {
     if (n++ < 10) addFx('bolt', e.x, e.y, { life: .28, max: .28, pts: boltPts(e.x, e.y) });
     hitEnemy(e, e.def.boss ? 150 : 120, 0, 0, 'heavy', st);
   }
-  banner('天雷珠', false, '雷光扫过四野');
+  say('（天雷珠！）', '', 1.6);
 }
 function dropGem(x, y, v) {
   if (drops.live.length >= 220) {
@@ -780,12 +811,11 @@ function updateWeapons(dt) {
       }
       case 'blades': {
         if (evo) {
-          // 子母刃·金网（改）：八柄子刃一直在身外飞旋，忽远忽近，不再收回
+          // 子母刃·八刃：八柄子刃一直在妖群里追着穿来穿去，打中一只就换下一只，不回手（飞出太远才绕回身边）
           const n = 8 + G.extra * 2;
-          for (let k = 0; k < n; k++) {
-            const a = bladeAng(k, n), R0 = bladeR(k), x = P.x + Math.cos(a) * R0, y = P.y + Math.sin(a) * R0, m = nearby(x, y, 8);
-            for (let q = 0; q < m; q++) { const e = enemies.live[NEAR[q]], t = e.owner || e; if (t.bladeCd > 0) continue; t.bladeCd = .25; if (hitEnemy(e, s.dmg[i] + 6, -Math.sin(a) * 50, Math.cos(a) * 50, 'ranged') && Math.random() < .3) Sound.knife(); }
-          }
+          w.hunters = (w.hunters || []).filter(h => h.kind === 'hunter' && !h.dead && shots.live.includes(h));
+          while (w.hunters.length < n) { const a = rand(0, TAU); w.hunters.push(newShot('hunter', P.x, P.y, Math.cos(a) * 140, Math.sin(a) * 140, { life: 1e9, r: 5, pierce: 999, retarget: 0, seed: rand(0, TAU), last: 0 })); }
+          for (const h of w.hunters) h.dmg = s.dmg[i] + 6;
           break;
         }
         if (w.queue > 0) {
@@ -854,11 +884,15 @@ function updateWeapons(dt) {
         break;
       }
       case 'shield': {
-        const n = evo ? 3 : 1, R = evo ? 30 : 22, sc = evo ? 2 : s.s[i], dmg = evo ? 30 : s.dmg[i];
+        const { n, R, sc, dmg } = shieldGeo(i, evo), kb = evo ? 160 : 110;
         for (let k = 0; k < n; k++) {
           const a = G.t * s.w[i] + k / n * TAU, x = P.x + Math.cos(a) * R, y = P.y + Math.sin(a) * R;
           const m = nearby(x, y, 5 * sc);
-          for (let q = 0; q < m; q++) { const e = enemies.live[NEAR[q]]; const tgt = e.owner || e; if (tgt.shieldCd > 0) continue; tgt.shieldCd = .45; if (hitEnemy(e, dmg, 0, 0, 'melee')) Sound.shield(); }
+          for (let q = 0; q < m; q++) {
+            const e = enemies.live[NEAR[q]], tgt = e.owner || e; if (tgt.shieldCd > 0) continue; tgt.shieldCd = .35;
+            const dx = e.x - P.x, dy = e.y - P.y, d = Math.hypot(dx, dy) || 1;
+            if (hitEnemy(e, dmg, dx / d * kb, dy / d * kb, 'melee')) Sound.shield();
+          }
         }
         break;
       }
@@ -926,8 +960,7 @@ function updateWeapons(dt) {
     }
   }
 }
-function bladeAng(k, n, t = G.t) { return t * 3.4 + k / n * TAU; }
-function bladeR(k, t = G.t) { return 44 + Math.sin(t * 1.7 + (k % 2) * Math.PI) * 18; }
+function shieldGeo(i, evo) { const s = WSTAT.shield; return evo ? { n: 4, R: 34, sc: 2.2, dmg: 48 } : { n: s.n[i], R: s.R[i], sc: s.s[i], dmg: s.dmg[i] }; }
 function segDist(px, py, x0, y0, x1, y1) {
   const dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy || 1;
   const t = clamp(((px - x0) * dx + (py - y0) * dy) / l2, 0, 1);
@@ -964,6 +997,27 @@ function updateShots(dt) {
           p.vx = dx / d * 190; p.vy = dy / d * 190; p.x += p.vx * dt; p.y += p.vy * dt;
           if (d < 6) { p.dead = true; break; }
           shotHits(p, 'ranged', 30);
+        }
+        break;
+      }
+      case 'hunter': {
+        let tg = p.target;
+        if (tg && (tg.dead || tg.id !== p.tid)) tg = p.target = null;
+        if (!tg && (p.retarget -= dt) <= 0) {
+          p.retarget = .1;
+          for (let k = 0; k < 6; k++) { const e = randomInView(); if (e && e.id !== p.last && Math.hypot(e.x - P.x, e.y - P.y) < 170) { tg = p.target = e; p.tid = e.id; break; } }
+        }
+        let wx, wy;
+        if (tg) { wx = tg.x - p.x; wy = tg.y - p.y; }
+        else { const a = G.t * 2 + p.seed; wx = P.x + Math.cos(a) * 40 - p.x; wy = P.y + Math.sin(a) * 40 - p.y; }
+        const cur = Math.atan2(p.vy, p.vx); let da = Math.atan2(wy, wx) - cur; da = Math.atan2(Math.sin(da), Math.cos(da));
+        const na = cur + clamp(da, -10 * dt, 10 * dt), sp = tg ? 220 : 160;
+        p.vx = Math.cos(na) * sp; p.vy = Math.sin(na) * sp; p.x += p.vx * dt; p.y += p.vy * dt;
+        if (Math.hypot(p.x - P.x, p.y - P.y) > 190) p.target = null;
+        const m = nearby(p.x, p.y, p.r);
+        for (let q = 0; q < m; q++) {
+          const e = enemies.live[NEAR[q]], t = e.owner || e; if (t.bladeCd > 0) continue; t.bladeCd = .2;
+          if (hitEnemy(e, p.dmg, p.vx / sp * 40, p.vy / sp * 40, 'ranged')) { if (Math.random() < .25) Sound.knife(); if (t === tg) { p.last = t.id; p.target = null; p.retarget = .06; } }
         }
         break;
       }
@@ -1071,7 +1125,7 @@ function updateDrops(dt) {
       // 被甩在身后太远的灵气按一半收走
       if (G.phase === 'roam' && dist > 520) { d.dead = true; gainXp(d.v * .5); continue; }
       // 灵气放久了会自己飘向韩立：别让经验卡在没捡的珠子上
-      if (!d.pull && (dist < G.magnet || (d.age > 4 && dist < 240))) d.pull = true;
+      if (!d.pull && (dist < G.magnet || d.age > 4)) d.pull = true;
       if (d.pull) { d.sp = Math.min(d.sp + 700 * dt, 400); d.x += dx / dist * d.sp * dt; d.y += dy / dist * d.sp * dt; }
     }
     if (dist < P.hr + 6 && G.mode === 'play' && G.phase !== 'cutscene') { d.dead = true; collect(d); }
@@ -1096,7 +1150,7 @@ function collect(d) {
       else { G.pending++; G.herbPick = true; }
       break;
     }
-    case 'boots': G.boots = true; recompute(); banner('得到踏云靴', true, '移动速度永久提升'); Sound.evolve(); break;
+    case 'boots': G.boots = true; recompute(); say('（封岳的踏云靴……身子轻快多了。）', '移动速度永久提升', 3); Sound.evolve(); break;
   }
 }
 // 浅处灵气有限：雾林最多修到 15 级（五层·3/3），浅滩 27 级（九层·3/3），按走到过的最深处算
@@ -1389,7 +1443,7 @@ function endIntro() {
   P.auto = null; if (P.y < 50) { P.x = P.px = 0; P.y = P.py = 64; }
   P.fx = 0; P.fy = 1;
   G.phase = 'roam'; hide('skipCs'); G.deepT = G.t;
-  story(STORY.opening, () => banner(isTouch ? '拖动屏幕任意处移动 · 法术自动施放' : 'WASD / 方向键移动 · 法术自动施放', false, '一路向下，深处有筑基灵药'));
+  story(STORY.opening, () => say('（法术自会出手，我只管往深处走。）', isTouch ? '拖动屏幕任意处移动' : 'WASD / 方向键移动', 4.5));
 }
 function drawIntro() {
   const t = G.introT, f = INTRO_FOCUS;
@@ -1411,7 +1465,7 @@ function enterLair() {
   G.lairTriggered = true;
   story(STORY.lair, () => {
     fade(true); G.mode = 'pause'; // 转场期间暂停
-    setTimeout(() => { setupArena(false); fade(false); G.mode = 'play'; last = performance.now(); acc = 0; story(STORY.sealed, () => { G.phase = 'gather'; G.gatherT = 5; banner('采药 · 5 秒', false, '玉髓芝、紫猴花、天灵果——筑基丹主药'); }); }, 550);
+    setTimeout(() => { setupArena(false); fade(false); G.mode = 'play'; last = performance.now(); acc = 0; story(STORY.sealed, () => { G.phase = 'gather'; G.gatherT = 5; say('（玉髓芝、紫猴花、天灵果……都是筑基丹的主药，快采！）', '只有 5 秒', 3.4); }); }, 550);
   });
 }
 function clearField() {
@@ -1525,6 +1579,7 @@ function spawnDisciples() {
 }
 function skipCutscene() {
   if (G.phase === 'intro') { endIntro(); return; }
+  if (G.phase === 'ending') { if (G.end && G.end.stage < 8) { if (G.mode === 'story') { hide('story'); storyCb = null; G.mode = 'play'; } G.end.stage = 8; endFinish(); } return; }
   if (G.phase !== 'cutscene') return;
   if (G.mode === 'story') { hide('story'); storyCb = null; G.mode = 'play'; }
   hide('skipCs'); G.cs = null; P.auto = null; G.say = null;
@@ -1540,7 +1595,7 @@ function startBossFight() {
   G.phase = 'boss';
   const b = G.boss; b.state = 'chase'; b.st = 1.6; b.inv = false; b.scale = 1; b.ax = b.ay = 0;
   P.x = ARENA.x - ARENA.r + 30; P.y = ARENA.y + 20; P.px = P.x; P.py = P.y;
-  banner('黑鳞蟒', true, '南宫婉以朱雀环相助');
+  banner('黑鳞蟒', true);
   hudCache.boss = null;
 }
 function retryBoss() {
@@ -1558,17 +1613,43 @@ function retryBoss() {
   Sound.startMusic();
   skipCutscene();
 }
+// 结局分镜：南宫婉走近 → 韩立去尸身上取「妖丹」→ 软乎乎的 → 炸开粉雾 → 认出是淫囊 → 三个时辰后 → 元神归她、其余归你 → 突破筑基
 function startEnding() {
-  G.phase = 'ending';
-  const ng = npcs.find(n => n.ally); if (ng) { ng.x = ng.px = ng.tx = P.x + 13; ng.y = ng.py = ng.ty = P.y; ng.face = -1; P.face = 1; }
-  shots.clear();
-  story(STORY.ending, () => {
-    fade(true, '（此处省略三千字）');
-    G.mode = 'pause';
-    setTimeout(() => { fade(true, ''); finish(true); }, 2600);
-  });
-  Sound.heart();
+  G.phase = 'ending'; shots.clear(); ebullets.clear(); puddles.length = 0;
+  const c = JIAO.corpse, mid = c ? c.segs[4] : { x: ARENA.x, y: ARENA.y };
+  const ng = npcs.find(n => n.ally); if (ng) { ng.tx = mid.x + 30; ng.ty = mid.y - 24; ng.sp = 60; }
+  G.end = { stage: 0, t: 0, mist: false, sac: null };
+  show('skipCs');
+  story(STORY.ending1, () => { G.end.stage = 1; G.end.t = 0; P.auto = [mid.x - 12, mid.y + 2]; });
 }
+function endUpdate(dt) {
+  const E = G.end; E.t += dt;
+  const ng = npcs.find(n => n.ally);
+  if (E.stage === 1 && (!P.auto || Math.hypot(P.x - P.auto[0], P.y - P.auto[1]) < 2 || E.t > 3)) {
+    P.auto = null; P.face = 1; E.stage = 2; E.t = 0;
+    addFx('slash', P.x, P.y, { a: 0, r: 20, life: .18, max: .18 }); Sound.slash(); burst(P.x + 10, P.y, '#2a2430', 10, 50);
+    E.sac = { x: P.x + 7, y: P.y - 12 };
+    say('（这妖丹……怎么软乎乎的？）', '', 2.2);
+  }
+  if (E.stage === 2 && E.t > 2.3) {
+    E.stage = 3; E.t = 0; E.mist = true;
+    burst(E.sac.x, E.sac.y, '#ff9ac8', 40, 70); addFx('flash', E.sac.x, E.sac.y, { r: 40, col: '255,140,190', life: .5, max: .5 }); E.sac = null;
+    Sound.heart(); G.shake = 2;
+    if (ng) { ng.tx = P.x + 14; ng.ty = P.y; ng.sp = 50; }
+  }
+  if (E.stage === 3 && E.t > 1.2) { E.stage = 4; story(STORY.ending2, () => { E.stage = 5; E.t = 0; P.face = 1; if (ng) ng.face = -1; }); }
+  if (E.stage === 5 && E.t > 2.2) {
+    E.stage = 6; fade(true, '三个时辰后……'); G.mode = 'pause';
+    setTimeout(() => {
+      if (G.phase !== 'ending') return;
+      E.mist = false; if (ng) { ng.x = ng.px = ng.tx = P.x + 36; ng.y = ng.py = ng.ty = P.y - 6; ng.face = 1; }
+      P.face = 1; fade(false); G.mode = 'play'; last = performance.now(); acc = 0;
+      story(STORY.ending3, () => { E.stage = 7; E.t = 0; if (ng) { ng.tx = ARENA.x; ng.ty = ARENA.y - ARENA.r + 10; ng.sp = 70; } });
+    }, 2400);
+  }
+  if (E.stage === 7 && E.t > 1.8) { E.stage = 8; endFinish(); }
+}
+function endFinish() { hide('skipCs'); fade(true, '突破 · 筑基'); G.mode = 'pause'; setTimeout(() => finish(true), 2200); }
 
 // ---------- 结局 ----------
 function die() {
@@ -1715,14 +1796,18 @@ function drawWorld() {
     if (NS.li_dragon) { drawNS('rock_spire', 0, -112, OUTSIDE_TOP + 6); drawNS('rock_spire', 0, 112, OUTSIDE_TOP + 6, true); drawNS('li_dragon', Math.floor(performance.now() / 450), 0, DRAGON_Y + bob); }
     else { spr('dragon', 0, DRAGON_Y - 28 + bob); spr('li', 4, DRAGON_Y - 44 + bob, false); }
   }
+  drawGroundDetail(x0, y0, x1, y1);
+  drawPlats(y0, y1);
+  drawSides(y0, y1);
   // 装饰
   const C = 80;
   for (let iy = Math.floor(y0 / C) - 1; iy <= Math.floor(y1 / C) + 1; iy++) for (let ix = Math.floor(x0 / C) - 1; ix <= Math.floor(x1 / C) + 1; ix++) {
     if (iy < 1 || hash(ix, iy, 1) > .5) continue;
     const x = ix * C + 10 + hash(ix, iy, 3) * (C - 20), y = iy * C + 10 + hash(ix, iy, 4) * (C - 20);
-    if (Math.abs(x) > HALF + 60 || y > BOTTOM_Y - 10 || (Math.abs(x - LAIR.x) < 50 && y > LAIR.y - 60) || GATES.some(gt => Math.abs(y - gt.y) < 24)) continue;
+    if (Math.abs(x) > HALF + 60 || y > BOTTOM_Y - 10 || inPlat(x, y, 6) || (Math.abs(x - LAIR.x) < 50 && y > LAIR.y - 60) || GATES.some(gt => Math.abs(y - gt.y) < 24)) continue;
     if (NS.pine_old) {
-      const list = DECO_NS[y < 1600 ? 0 : y < 3200 ? 1 : 2], k = list[(hash(ix, iy, 2) * list.length) | 0];
+      const z = y < 1600 ? 0 : y < 3200 ? 1 : 2, list = DECO_NS[z]; let k = list[(hash(ix, iy, 2) * list.length) | 0];
+      if (DECO_TALL.has(k) && NS[BIG_NS[z]] && hash(ix, iy, 7) < .4) k = BIG_NS[z];
       if (DECO_TALL.has(k) && Math.abs(x) < HALF - 10 && hash(ix, iy, 6) < .6) continue;
       drawNS(k, 0, x, y, hash(ix, iy, 5) < .5);
       continue;
@@ -1759,6 +1844,77 @@ function drawWorld() {
     }
     if (NS.gate_wall) drawNSc('gate_wall', 0, 0, gt.y);
     for (let x = -HALF + 20; x < HALF; x += 46) if (!NS.gate_wall || Math.abs(x) > 30) spr('talisman', x, gt.y);
+  }
+}
+// ---- 地面细节：草丛、小花、碎石、水洼、裂纹、青苔（图集有 decal_<种类> 就用图，没有就程序画）----
+const DECAL = [['grass', 'flower', 'grass', 'pebble', 'moss'], ['grass', 'puddle', 'pebble', 'moss', 'grass'], ['pebble', 'crack', 'pebble', 'moss', 'crack']];
+const DECAL_ALL = ['grass', 'flower', 'pebble', 'moss', 'puddle', 'crack'];
+function drawGroundDetail(x0, y0, x1, y1) {
+  const C = 18, fast = DECAL_ALL.every(k => NS['decal_' + k]);
+  // 图集里 6 种都有：切一次画布坐标，一口气按 1:1 画完（逐个 drawNS 要来回切变换，一帧一百多次）
+  if (fast) g.setTransform(1, 0, 0, 1, 0, 0);
+  for (let iy = Math.floor(y0 / C); iy <= Math.floor(y1 / C); iy++) {
+    const wy = iy * C; if (wy < OUTSIDE_TOP || wy > BOTTOM_Y + 20) continue;
+    const z = wy < 0 || wy >= 3200 ? 2 : wy < 1600 ? 0 : 1;
+    for (let ix = Math.floor(x0 / C); ix <= Math.floor(x1 / C); ix++) {
+      const h = hash(ix, iy, 31); if (h > .42) continue;
+      const k = DECAL[z][(hash(ix, iy, 32) * 5) | 0], x = Math.round(ix * C + hash(ix, iy, 33) * C), y = Math.round(wy + hash(ix, iy, 34) * C);
+      if (fast) { const d = NS['decal_' + k]; g.drawImage(h < .2 ? d.f : d.c, 0, 0, d.w, d.h, Math.round(ox + x * S - d.w / 2), Math.round(oy + y * S) - d.h, d.w, d.h); continue; }
+      if (NS['decal_' + k]) { drawNS('decal_' + k, 0, x, y, h < .2); continue; }
+      groundDetail(k, x, y, z, h);
+    }
+  }
+  if (fast) worldT();
+}
+function groundDetail(k, x, y, z, h) {
+  switch (k) {
+    case 'grass': g.fillStyle = ['#3e5c24', '#4e6430', '#4e5e38'][z]; g.fillRect(x, y - 2, 1, 3); g.fillRect(x + 2, y - 4, 1, 5); g.fillRect(x + 4, y - 2, 1, 3); g.fillRect(x + 1, y - 1, 1, 2); g.fillStyle = ['#5a7a34', '#6a7a40', '#6a7a4a'][z]; g.fillRect(x + 2, y - 4, 1, 2); g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(x - 1, y + 1, 7, 1); break;
+    case 'flower': if (h > .25) { groundDetail('grass', x, y, z, h); break; } g.fillStyle = '#3e5a26'; g.fillRect(x, y - 1, 1, 3); g.fillRect(x - 2, y, 2, 1); g.fillStyle = h < .1 ? '#c8a848' : h < .18 ? '#a870b0' : '#c8c0b0'; g.fillRect(x - 1, y - 3, 3, 2); g.fillStyle = 'rgba(255,240,200,.5)'; g.fillRect(x, y - 3, 1, 1); break;
+    case 'pebble': g.fillStyle = ['#6a6050', '#6a6458', '#7a7470'][z]; g.fillRect(x, y, 2, 1); g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x, y + 1, 2, 1); if (h < .2) { g.fillStyle = ['#7a7060', '#7a7468', '#8a8480'][z]; g.fillRect(x + 3, y - 1, 1, 1); } break;
+    case 'moss': g.fillStyle = ['rgba(70,110,40,.45)', 'rgba(60,100,60,.45)', 'rgba(80,100,60,.4)'][z]; g.fillRect(x, y, 4, 2); g.fillRect(x + 1, y - 1, 2, 1); break;
+    case 'puddle': g.fillStyle = 'rgba(30,50,60,.55)'; g.fillRect(x, y, 6, 2); g.fillRect(x + 1, y - 1, 4, 1); g.fillRect(x + 1, y + 2, 4, 1); g.fillStyle = 'rgba(160,200,220,.35)'; g.fillRect(x + 1, y, 2, 1); break;
+    case 'crack': g.fillStyle = 'rgba(20,16,18,.45)'; g.fillRect(x, y, 3, 1); g.fillRect(x + 3, y + 1, 2, 1); g.fillRect(x + 5, y, 1, 1); g.fillRect(x + 1, y - 1, 1, 1); break;
+  }
+}
+// ---- 两侧沿毒瘴边种一排树 / 立石，把路框出来（图集有 tree_big_<区域> 就混进大树）----
+const SIDE_NS = [['pine_old', 'pine_blue', 'tree_leafy', 'pine_blue'], ['tree_leafy', 'reeds', 'shrub_flower', 'pine_blue'], ['rock_spire', 'column_broken', 'rock_slab', 'stele']];
+const BIG_NS = ['tree_big_forest', 'tree_big_marsh', 'tree_big_rock'];
+function drawSides(y0, y1) {
+  const C = 26;
+  for (let iy = Math.floor((y0 - 40) / C); iy <= Math.floor((y1 + 70) / C); iy++) {
+    const y = iy * C; if (y < TOP_Y + 10 || y > BOTTOM_Y - 20 || GATES.some(gt => Math.abs(y - gt.y) < 30)) continue;
+    const z = y < 1600 ? 0 : y < 3200 ? 1 : 2;
+    for (const side of [-1, 1]) {
+      if (hash(iy, side + 2, 41) > .8) continue;
+      const x = side * (edgeX(y, side) - 18 + hash(iy, side + 2, 42) * 34);
+      if (inPlat(x, y, 4)) continue;
+      const big = NS[BIG_NS[z]] && hash(iy, side + 2, 43) < .35, k = big ? BIG_NS[z] : SIDE_NS[z][(hash(iy, side + 2, 44) * 4) | 0];
+      if (NS[k]) drawNS(k, 0, x, y, side > 0);
+    }
+  }
+}
+// ---- 台地：顶面是提亮的同区地砖，南面崖壁、东南投影；图集有 plateau_<区域> 就整块用图 ----
+function drawPlats(y0, y1) {
+  for (const p of PLATS) {
+    if (p.y + p.h + p.f + 12 < y0 || p.y - 40 > y1) continue;
+    const z = p.y < 1600 ? 0 : p.y < 3200 ? 1 : 2, H2 = p.h + p.f, ns = NS['plateau_' + ['forest', 'marsh', 'rock'][z]];
+    g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(p.x + 5, p.y + H2, p.w, 6); g.fillRect(p.x + p.w, p.y + 7, 5, H2 - 1);
+    if (ns) { g.drawImage(ns.c, 0, 0, ns.w, ns.h, p.x, p.y, p.w, H2); continue; }
+    const t = NS[['tile_forest', 'tile_marsh', 'tile_rock'][z]];
+    g.save(); g.beginPath(); g.rect(p.x, p.y, p.w, p.h); g.clip();
+    if (t) { const tw = t.w / S; for (let yy = p.y; yy < p.y + p.h; yy += tw) for (let xx = p.x; xx < p.x + p.w; xx += tw) g.drawImage(t.c, xx, yy, tw, tw); }
+    g.fillStyle = 'rgba(255,240,210,.1)'; g.fillRect(p.x, p.y, p.w, p.h);
+    for (let i = 0; i < 6; i++) groundDetail(DECAL[z][i % 5], Math.round(p.x + 8 + hash(i, p.y, 51) * (p.w - 16)), Math.round(p.y + 6 + hash(i, p.y, 52) * (p.h - 12)), z, hash(i, p.y, 53));
+    g.restore();
+    g.fillStyle = 'rgba(255,240,200,.4)'; g.fillRect(p.x, p.y, p.w, 1);
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(p.x, p.y, 1, p.h); g.fillRect(p.x + p.w - 1, p.y, 1, p.h);
+    const ce = NS.cliff_edge;
+    if (ce) { const tw = ce.w / S; for (let x = p.x; x < p.x + p.w; x += tw) { const w = Math.min(tw, p.x + p.w - x); g.drawImage(ce.c, 0, Math.round(ce.h * .25), Math.max(1, Math.round(w * S)), Math.round(ce.h * .6), x, p.y + p.h, w, p.f); } }
+    else { g.fillStyle = '#3a2e30'; g.fillRect(p.x, p.y + p.h, p.w, p.f); }
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(p.x, p.y + p.h, p.w, 1);
+    // 台上立一两样东西，看得出是高处
+    const list = SIDE_NS[z];
+    for (let i = 0; i < 2; i++) { const k = list[(hash(i, p.y, 54) * 4) | 0], x = p.x + 16 + hash(i, p.y, 55) * (p.w - 32), y = p.y + p.h * (.45 + i * .3); if (NS[k] && hash(i, p.y, 56) < .8) drawNS(k, 0, x, y, i % 2 === 1); }
   }
 }
 function cliffY(x) { return BOTTOM_Y + 24 + Math.round(Math.sin(x * .05) * 5 + Math.sin(x * .13 + 1) * 3 + hash(Math.floor(x / 6), 9, 7) * 3); }
@@ -1837,6 +1993,14 @@ function drawCave() {
 }
 function drawArena() {
   g.fillStyle = '#1e1418'; g.fillRect(camL, camT, VW, VH);
+  if (NS.arena_map) {
+    // 整张图按世界尺寸铺：图宽对应 2×(R+60) 世界单位，可走的圆在图正中、半径占图宽的 R/(2R+120)
+    const m = NS.arena_map, size = 2 * (ARENA.r + 60);
+    g.drawImage(m.c, 0, 0, m.w, m.h, ARENA.x - size / 2, ARENA.y - size / 2, size, size * m.h / m.w);
+    const T = performance.now() / 1000;
+    for (let k = 0; k < 3; k++) { const ph = (T * .45 + k / 3) % 1; ringPx(ARENA.x, ARENA.y, 3 + ph * 14, `rgba(140,210,225,${(1 - ph) * .4})`); }
+    return;
+  }
   if (NS.pavilion) {
     // 洞内：上方石阶（被碎石封住），下方潭边台地和白玉亭，两侧雾
     const X = ARENA.x, Y = ARENA.y, R = ARENA.r;
@@ -1898,6 +2062,7 @@ function render(alpha) {
   const inArena = G.phase !== 'roam' && G.phase !== 'intro';
   if (inArena) drawArena(); else drawWorld();
   if (G.phase === 'intro') drawIntro();
+  if (inArena && JIAO.corpse && !G.boss) drawCorpse();
   // 地面层效果
   for (const p of puddles) { const a = Math.min(.55, p.life * .4); if (p.fog) { discPx(p.x, p.y, p.r, `rgba(80,170,50,${a})`); ringPx(p.x, p.y, p.r, 'rgba(160,230,100,.6)'); } else { discPx(p.x, p.y, p.r, `rgba(70,30,80,${a})`); ringPx(p.x, p.y, p.r, 'rgba(170,90,200,.6)'); } }
   for (const f of fx.live) {
@@ -1961,6 +2126,7 @@ function render(alpha) {
   for (const p of shots.live) {
     const x = lerp(p.px, p.x, alpha), y = lerp(p.py, p.y, alpha);
     switch (p.kind) {
+      case 'hunter': { const a = Math.atan2(p.vy, p.vx), l = Math.hypot(p.vx, p.vy) || 1; for (let j = 2; j >= 1; j--) { g.globalAlpha = .3 / j; sprRot('knife', x - p.vx / l * 7 * j, y - p.vy / l * 7 * j, a, 1.7); } g.globalAlpha = 1; glow(x, y, 6, '80,230,140'); sprRot('knife', x, y, a, 1.7); break; }
       case 'knife': { const a = Math.atan2(p.vy, p.vx), l = Math.hypot(p.vx, p.vy) || 1; g.globalAlpha = .35; sprRot('knife', x - p.vx / l * 7, y - p.vy / l * 7, a, 1.4); g.globalAlpha = 1; glow(x, y, 4, '80,230,140'); sprRot('knife', x, y, a, 1.4); break; }
       case 'sword': { const a = Math.atan2(p.vy, p.vx), l = Math.hypot(p.vx, p.vy) || 1; for (let j = 2; j >= 1; j--) { g.globalAlpha = .3 / j; sprRot('sword', x - p.vx / l * 6 * j, y - p.vy / l * 6 * j, a); } g.globalAlpha = 1; glow(x, y, 5, '170,200,255'); sprRot('sword', x, y, a); break; }
       case 'fire': glow(x, y, 7, '255,140,40'); sprRot('fireball', x, y, Math.atan2(p.vy, p.vx)); break;
@@ -1985,22 +2151,13 @@ function render(alpha) {
     else if (bl.kind === 'ice' || bl.kind === 'needle') sprRot(bl.kind, x, y, Math.atan2(bl.vy, bl.vx));
     else if (bl.kind === 'fknife') sprRot('fknife', x, y, Math.atan2(bl.vy, bl.vx));
   }
+  // 结局：韩立手里那颗「妖丹」
+  if (G.phase === 'ending' && G.end && G.end.sac) { const s = G.end.sac, b = Math.sin(performance.now() / 160); glow(s.x, s.y + b, 7, '255,130,190'); discPx(s.x, s.y + b, 3, '#e86aa0'); discPx(s.x - 1, s.y + b - 1, 1, '#ffd0e4'); }
   // 武器动态部分
-  if (G.evo.blades && !P.hidden && G.phase !== 'cutscene') {
-    const n = 8 + G.extra * 2;
-    for (let k = 0; k < n; k++) {
-      for (let j = 2; j >= 0; j--) {
-        const tt = G.t - j * .035, a = bladeAng(k, n, tt), R0 = bladeR(k, tt);
-        const x = ax + Math.cos(a) * R0, y = ay + Math.sin(a) * R0;
-        if (j) { g.globalAlpha = .28 / j; sprRot('knife', x, y, a + Math.PI / 2, 1.7); g.globalAlpha = 1; }
-        else { glow(x, y, 6, '80,230,140'); sprRot('knife', x, y, a + Math.PI / 2, 1.7); }
-      }
-    }
-  }
   const sl = G.lv.shield;
   if (sl && G.phase !== 'cutscene' && !P.hidden) {
-    const s = WSTAT.shield, i = sl - 1, evo = G.evo.shield, n = evo ? 3 : 1, R = evo ? 30 : 22, sc = evo ? 2 : s.s[i];
-    for (let k = 0; k < n; k++) { const a = G.t * s.w[i] + k / n * TAU; sprScaled('shield', ax + Math.cos(a) * R, ay + Math.sin(a) * R, sc); }
+    const s = WSTAT.shield, i = sl - 1, { n, R, sc } = shieldGeo(i, G.evo.shield);
+    for (let k = 0; k < n; k++) { const a = G.t * s.w[i] + k / n * TAU, x = ax + Math.cos(a) * R, y = ay + Math.sin(a) * R; glow(x, y, 5 * sc, '170,190,230'); sprScaled('shield', x, y, sc); }
   }
   const fw = G.wlist.find(w => w.id === 'flag');
   if (fw && !P.hidden) {
@@ -2045,7 +2202,7 @@ function render(alpha) {
   if (!inArena) drawMiasma();
   // 屏幕层
   g.setTransform(1, 0, 0, 1, 0, 0);
-  if (G.phase === 'ending') { g.fillStyle = 'rgba(255,120,170,.12)'; g.fillRect(0, 0, LW, LH); if (Math.random() < .3) { const n = npcs.find(n => n.ally); for (const t of [P, n]) if (t) { const p = parts.get(); Object.assign(p, { x: t.x + rand(-8, 8), y: t.y - 8, vx: rand(-6, 6), vy: -rand(12, 22), col: '', life: 1.2, max: 1.2, size: 1, heart: true }); } } }
+  if (G.phase === 'ending' && G.end && G.end.mist) { g.fillStyle = `rgba(255,120,170,${Math.min(.22, G.end.t * .08 + .06)})`; g.fillRect(0, 0, LW, LH); if (Math.random() < .3) { const n = npcs.find(n => n.ally); for (const t of [P, n]) if (t) { const p = parts.get(); Object.assign(p, { x: t.x + rand(-8, 8), y: t.y - 8, vx: rand(-6, 6), vy: -rand(12, 22), col: '', life: 1.2, max: 1.2, size: 1, heart: true }); } } }
   if (G.flashT > 0) { g.fillStyle = `rgba(255,250,235,${G.flashT * 5})`; g.fillRect(0, 0, LW, LH); }
   if (P.hp < P.maxHp * .25 && G.mode === 'play' && P.hp > 0) {
     g.globalCompositeOperation = 'saturation'; g.fillStyle = 'rgba(128,128,128,.7)'; g.fillRect(0, 0, LW, LH); g.globalCompositeOperation = 'source-over';
@@ -2175,6 +2332,14 @@ function drawJiaoNS(e, wf) {
   const lift = e.state === 'slam' ? 1 + (1 - Math.max(0, e.st) / .9) * .25 : 1;
   drawNSc(pre + 'head', 0, e.x, e.y, e.ang + sway, false, wf, lift);
 }
+function drawCorpse() {
+  const c = JIAO.corpse; if (!c || !NS.jiao_head) return;
+  const pre = c.p2 ? 'jiao2_' : 'jiao_', s = c.segs, dir = (a, b) => Math.atan2(a.y - b.y, a.x - b.x);
+  g.globalAlpha = .9;
+  for (let i = s.length - 1; i > 0; i--) { const part = i === s.length - 1 ? 'tail' : i >= s.length - 3 ? 'small' : c.p2 && i === 3 ? 'claws' : 'body'; drawNSc(pre + part, 0, s[i].x, s[i].y, dir(s[i - 1], s[i])); }
+  drawNSc(pre + 'head', 0, s[0].x, s[0].y, c.ang);
+  g.globalAlpha = 1;
+}
 function drawJiao(e, wf) {
   if (NS.jiao_head && NS.jiao2_head) drawJiaoNS(e, wf);
   else drawJiaoArt(e, wf);
@@ -2206,11 +2371,11 @@ function updateHud() {
   setText('clock', `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`);
   setText('kills', `斩 ${G.kills}`);
   setText('streak', G.streak >= 20 ? `连斩 ×${G.streak}` : '');
-  const warn = G.phase === 'roam' ? (inMiasma(P.x, P.y) ? '毒瘴！速速离开' : inMiasma(P.x, P.y, 24) ? '前方毒瘴' : '') : G.phase === 'gather' ? `采药 ${Math.ceil(G.gatherT)}` : '';
+  const warn = G.phase === 'roam' ? '' : G.phase === 'gather' ? `采药 ${Math.ceil(G.gatherT)}` : '';
   if (hudCache.warn !== warn) { hudCache.warn = warn; $('#warn').textContent = warn; $('#warn').hidden = !warn; }
   const boss = G.phase === 'boss' && G.boss ? G.boss : G.feng && !G.feng.dead ? G.feng : null;
   const bkey = boss ? boss.type + (boss.phase2 ? 2 : 1) : '';
-  if (hudCache.boss !== bkey) { hudCache.boss = bkey; $('#bossbar').hidden = !boss; if (boss) $('#bossname').textContent = (boss.type === 'jiao' && !boss.phase2 ? '黑鳞蟒' : boss.def.name) + (boss.type === 'feng' ? ' · 黄罗伞只挡远程' : ''); }
+  if (hudCache.boss !== bkey) { hudCache.boss = bkey; $('#bossbar').hidden = !boss; if (boss) $('#bossname').textContent = boss.type === 'jiao' && !boss.phase2 ? '黑鳞蟒' : boss.def.name; }
   if (boss) { const p = Math.max(0, boss.hp / boss.maxHp * 100).toFixed(1); if (hudCache.bp !== p) { hudCache.bp = p; $('#bossfill').style.width = p + '%'; } }
   if (!hudCache.slots) {
     hudCache.slots = 1;
@@ -2265,10 +2430,10 @@ function saveRec(won) {
 }
 function showRecord() {
   const r = loadRec(), el = $('#record');
-  if (!r.runs) { el.textContent = '尚未入过禁地'; return; }
+  if (!r.runs) { el.textContent = '尚未进过血色禁地'; return; }
   const mm = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const deep = r.deep >= 99999 ? '墨蛟洞' : r.deep >= 4800 ? '碎岩谷深处' : r.deep >= 3200 ? '碎岩谷' : r.deep >= 1600 ? '浅滩' : '雾林';
-  el.textContent = r.wins ? `入禁地 ${r.runs} 次 · 筑基 ${r.wins} 次 · 最快 ${mm(r.best)}` : `入禁地 ${r.runs} 次 · 最远到过${deep}`;
+  el.textContent = r.wins ? `进过 ${r.runs} 次 · 筑基 ${r.wins} 次 · 最快 ${mm(r.best)}` : `进过 ${r.runs} 次 · 最远到过${deep}`;
 }
 function buildCodex() {
   const w = $('#codexW'), p = $('#codexP'); w.textContent = ''; p.textContent = '';
@@ -2297,15 +2462,27 @@ function startGame() {
 function pause() {
   if (G.mode !== 'play') return;
   G.mode = 'pause'; joy.id = null; keys.clear();
-  const list = $('#techList'); list.textContent = '';
-  for (const id in G.lv) {
-    const li = document.createElement('li'), d = WEAPONS[id] || PASSIVES[id];
-    const seal = document.createElement('span'); seal.className = 'seal small' + (PASSIVES[id] ? ' passive' : '') + (G.evo[id] ? ' gold' : ''); seal.textContent = d.seal;
-    li.append(seal, `${G.evo[id] ? WEAPONS[id].evo : d.name} · ${G.lv[id]} 级`);
-    const h = evoHint(id); if (h && !G.evo[id]) { const sm = document.createElement('small'); sm.textContent = '　' + h; sm.style.opacity = .6; li.append(sm); }
-    list.append(li);
+  // 本局概况
+  const st = $('#pauseStats'); st.textContent = '';
+  const mm = `${String(Math.floor(G.t / 60)).padStart(2, '0')}:${String(Math.floor(G.t % 60)).padStart(2, '0')}`;
+  for (const [k, v] of [['用时', mm], ['境界', realmText(G.level).split(' ')[0]], ['斩妖', G.kills]]) { const d = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; d.append(dt, dd); st.append(d); }
+  // 武器：图标、名字、等级格、进化配对状态
+  const tw = $('#techW'); tw.textContent = '';
+  for (const w of G.wlist) {
+    const id = w.id, d = WEAPONS[id], li = document.createElement('li'), body = document.createElement('div'), nm = document.createElement('b');
+    if (G.evo[id]) li.className = 'evo';
+    nm.textContent = G.evo[id] ? d.evo : d.name; body.append(nm, pipsEl(G.lv[id], 5, G.lv[id]));
+    li.append(iconEl(id, 32), body); tw.append(li);
   }
-  if (G.boots) { const li = document.createElement('li'); li.textContent = '踏云靴 · 移速永久提升'; list.append(li); }
+  for (let k = G.wlist.length; k < 5; k++) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = '空'; tw.append(li); }
+  $('#techWH').textContent = `武器 ${G.wlist.length}/5`;
+  // 功法：图标格子
+  const tp = $('#techP'); tp.textContent = '';
+  const ps = Object.keys(PASSIVES).filter(id => G.lv[id]);
+  for (const id of ps) { const d = PASSIVES[id], li = document.createElement('li'), nm = document.createElement('b'); nm.textContent = d.name; li.append(iconEl(id, 28), nm, pipsEl(G.lv[id], d.max, G.lv[id])); li.title = d.d; tp.append(li); }
+  for (let k = ps.length; k < 5; k++) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = '空'; tp.append(li); }
+  if (G.boots) { const li = document.createElement('li'), nm = document.createElement('b'); nm.textContent = '踏云靴'; li.append(iconEl('boots', 28), nm); tp.append(li); }
+  $('#techPH').textContent = `功法 ${ps.length}/5`;
   show('pause');
 }
 function resume() { if (G.mode !== 'pause' || $('#pause').hidden) return; hide('pause'); G.mode = 'play'; last = performance.now(); acc = 0; }

@@ -10,7 +10,7 @@ const WEAPONS = {
     evoD: '四向连斩，并激出穿透剑气。' },
   blades: { name: '金蚨子母刃', seal: '刃', cls: 'ranged', pair: 'sense', evo: '子母刃·八刃',
     d: ['子刃飞去又飞回', '子刃 3 柄', '子刃 5 柄', '子刃 6 柄', '八柄齐出，伤害大增'],
-    evoD: '八柄子刃绕身飞旋，不再收回。' },
+    evoD: '八柄子刃在妖群里追着穿来穿去，不再收回。' },
   brick: { name: '金光砖', seal: '砖', cls: 'heavy', pair: 'spring', evo: '金光砖·山岳', minLevel: 19,
     d: ['砸向妖物最密处', '伤害、范围提升', '冷却缩短', '伤害、范围提升', '伤害、范围大增'],
     evoD: '金砖胀至小山大小，压中的小妖当场毙命。' },
@@ -21,8 +21,8 @@ const WEAPONS = {
     d: ['细线横贯一闪', '伤害提升', '一次 2 条', '伤害提升，冷却缩短', '一次 3 条'],
     evoD: '丝线一根接一根，斩个不停。' },
   shield: { name: '玄铁盾', seal: '盾', cls: 'melee', pair: 'pill', evo: '玄铁重盾',
-    d: ['飞盾绕身旋转', '更快、更大', '更快、更大', '更快、更大', '更快、更大，伤害大增'],
-    evoD: '三面重盾绕身。' },
+    d: ['飞盾绕身旋转，撞开妖物', '两面盾', '更快、更大', '三面盾', '更快、更大，伤害大增'],
+    evoD: '四面重盾绕身，撞开妖群。' },
   fire: { name: '火球', seal: '火', cls: 'ranged', pair: 'beads', evo: '火弹连珠',
     d: ['射向最近的妖物', '一次 2 颗', '伤害提升', '一次 3 颗', '一次 4 颗'],
     evoD: '一次喷出一串火球。' },
@@ -41,7 +41,8 @@ const WSTAT = {
   brick: { cd: [9, 8.5, 8, 7.5, 7], r: [34, 38, 42, 46, 52], dmg: [90, 120, 150, 180, 230] },
   seed: { cd: [3, 2.9, 2.8, 2.6, 2.4], n: [1, 1, 2, 2, 3], r: [22, 24, 26, 28, 32], dmg: [36, 46, 56, 66, 80] },
   thread: { cd: [2.2, 2.0, 1.9, 1.8, 1.6], n: [1, 1, 2, 2, 3], dmg: [16, 22, 26, 32, 38] },
-  shield: { w: [2.2, 2.6, 3.0, 3.4, 3.9], s: [1, 1.15, 1.3, 1.45, 1.6], dmg: [8, 11, 14, 17, 22] },
+  // 玄铁盾（2026-12-06 加强）：n 面数、R 绕身半径、w 转速、s 大小；撞上把妖物往外推
+  shield: { n: [1, 2, 2, 3, 3], R: [22, 24, 26, 28, 30], w: [2.4, 2.6, 2.9, 3.2, 3.6], s: [1.1, 1.2, 1.35, 1.5, 1.7], dmg: [12, 15, 19, 24, 32] },
   fire: { cd: [1.5, 1.5, 1.45, 1.4, 1.35], n: [1, 2, 2, 3, 4], dmg: [12, 15, 19, 23, 28] },
   sword: { cd: [1.1, 1.05, 1.0, .95, .9], n: [1, 1, 2, 2, 3], sp: [110, 125, 140, 160, 185], dmg: [12, 13, 15, 16, 18] },
   flag: { cd: [2.2, 2.1, 2.0, 1.9, 1.8], len: [26, 29, 32, 35, 40], dmg: [14, 18, 22, 26, 32] },
@@ -67,12 +68,12 @@ const ENEMIES = {
   // stone：定时石肤术，石化 1.8 秒，期间受到伤害 ×0.4
   beast: { name: '推山兽', hp: 70, speed: 17, dmg: 6, r: 8, xp: 5, mass: 5, ai: 'chase', stone: 1 },
   centi: { name: '巨蜈蚣', hp: 45, speed: 50, dmg: 7, r: 5, xp: 4, mass: 2.5, ai: 'chase' },
-  tianque: { name: '天阙堡弟子', hp: 120, speed: 26, dmg: 8, r: 4, xp: 8, mass: 2, ai: 'ranged', elite: 1 },
-  jujian: { name: '巨剑门弟子', hp: 160, speed: 28, dmg: 10, r: 4, xp: 8, mass: 2, ai: 'dasher', elite: 1 },
-  lsdu: { name: '灵兽山毒修', hp: 130, speed: 26, dmg: 8, r: 4, xp: 8, mass: 2, ai: 'poison', elite: 1 },
-  lsjian: { name: '灵兽山剑修', hp: 170, speed: 32, dmg: 10, r: 4, xp: 8, mass: 2, ai: 'sweep', elite: 1 },
+  tianque: { name: '天阙堡弟子', hp: 300, speed: 26, dmg: 8, r: 4, xp: 8, mass: 5, ai: 'ranged', elite: 1 },
+  jujian: { name: '巨剑门弟子', hp: 400, speed: 28, dmg: 10, r: 4, xp: 8, mass: 5, ai: 'dasher', elite: 1 },
+  lsdu: { name: '灵兽山毒修', hp: 320, speed: 26, dmg: 8, r: 4, xp: 8, mass: 5, ai: 'poison', elite: 1 },
+  lsjian: { name: '灵兽山剑修', hp: 420, speed: 32, dmg: 10, r: 4, xp: 8, mass: 5, ai: 'sweep', elite: 1 },
   feng: { name: '封岳', hp: 2600, speed: 30, dmg: 10, r: 5, xp: 40, mass: 30, ai: 'feng', boss: 1 },
-  jiao: { name: '墨蛟', hp: 32000, speed: 36, dmg: 16, r: 9, xp: 0, mass: 99, ai: 'jiao', boss: 1 },
+  jiao: { name: '墨蛟', hp: 52000, speed: 36, dmg: 16, r: 9, xp: 0, mass: 99, ai: 'jiao', boss: 1 },
   seg: { name: '', hp: 1, speed: 0, dmg: 14, r: 7, xp: 0, mass: 99, ai: 'seg' },
   // 可打碎的场景物件（石灯、陶瓮、灵石矿）：不动、不伤人、不算斩妖数、自动瞄准的武器不瞄它
   prop: { name: '', hp: 14, speed: 0, dmg: 0, r: 6, xp: 0, mass: 99, ai: 'prop', prop: 1 },
@@ -103,8 +104,20 @@ const STORY = {
     { who: 'nangong', text: '再不出手，我们都出不去了！' },
     { who: 'han', text: '……罢了。' },
   ],
-  ending: [
-    { who: 'nangong', text: '这股香气……是墨蛟的淫囊！快闭气——' },
+  // 结局（按原著）：墨蛟死后韩立去取「妖丹」，取出来散出迷情的香气，南宫婉细看才认出是淫囊；三个多时辰后醒来，元神归她，其余归韩立，不许说出去
+  ending1: [
+    { who: 'nangong', text: '总算……除掉这孽畜了。' },
+    { who: 'nangong', text: '墨蛟一身是宝，尸身先别糟蹋了。' },
+    { who: 'han', text: '（二级妖兽，腹中必有妖丹。）' },
+  ],
+  ending2: [
+    { who: 'nangong', text: '等等，这香气……' },
+    { who: 'nangong', text: '这哪是什么妖丹！是墨蛟的淫囊——快闭气！' },
     { who: 'han', text: '……已经晚了。' },
+  ],
+  ending3: [
+    { who: 'nangong', text: '今日之事，你若敢对旁人说起半个字……' },
+    { who: 'nangong', text: '墨蛟的元神归我，其余的，都归你。' },
+    { who: 'han', text: '……日后你若遇险，韩某一定前来相助。' },
   ],
 };

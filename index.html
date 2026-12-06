@@ -39,7 +39,7 @@
       <p class="fan">《凡人修仙传》同人二创</p>
     </header>
     <nav class="home-menu" aria-label="主菜单">
-      <button id="startBtn" class="primary" type="button">入禁地</button>
+      <button id="startBtn" class="primary" type="button">进入血色禁地</button>
       <div class="home-row">
         <button id="codexBtn" class="ghost" type="button">功法图鉴</button>
         <button id="howBtn" class="ghost" type="button">玩法</button>
@@ -106,13 +106,21 @@
   </section>
 
   <section id="pause" class="panel" hidden>
-    <div class="box">
+    <div class="box sheet pause-box">
       <h2>打坐调息</h2>
-      <ul id="techList"></ul>
+      <dl id="pauseStats" class="pstats"></dl>
+      <div class="sheet-body">
+        <h3 id="techWH">武器</h3>
+        <ul id="techW" class="tech"></ul>
+        <h3 id="techPH">功法</h3>
+        <ul id="techP" class="tech tech-p"></ul>
+      </div>
       <button id="resumeBtn" class="primary" type="button">继续</button>
-      <button id="restartBtn" class="ghost" type="button">重入禁地</button>
-      <button class="ghost home-btn" type="button">回主页</button>
-      <button class="sound-btn ghost" type="button" aria-pressed="true">声音：开</button>
+      <div class="home-row">
+        <button id="restartBtn" class="ghost" type="button">重来</button>
+        <button class="ghost home-btn" type="button">回主页</button>
+        <button class="sound-btn ghost" type="button" aria-pressed="true">声音：开</button>
+      </div>
     </div>
   </section>
 
@@ -122,7 +130,7 @@
       <p id="overNote" class="hint"></p>
       <dl id="stats"></dl>
       <button id="retryBossBtn" class="primary" type="button" hidden>从洞中一战重来</button>
-      <button id="againBtn" class="primary" type="button">重入禁地</button>
+      <button id="againBtn" class="primary" type="button">再进血色禁地</button>
       <button class="ghost home-btn" type="button">回主页</button>
     </div>
   </section>
