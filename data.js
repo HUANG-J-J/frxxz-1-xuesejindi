@@ -74,6 +74,8 @@ const ENEMIES = {
   feng: { name: '封岳', hp: 2600, speed: 30, dmg: 10, r: 5, xp: 40, mass: 30, ai: 'feng', boss: 1 },
   jiao: { name: '墨蛟', hp: 32000, speed: 36, dmg: 16, r: 9, xp: 0, mass: 99, ai: 'jiao', boss: 1 },
   seg: { name: '', hp: 1, speed: 0, dmg: 14, r: 7, xp: 0, mass: 99, ai: 'seg' },
+  // 可打碎的场景物件（石灯、陶瓮、灵石矿）：不动、不伤人、不算斩妖数、自动瞄准的武器不瞄它
+  prop: { name: '', hp: 14, speed: 0, dmg: 0, r: 6, xp: 0, mass: 99, ai: 'prop', prop: 1 },
 };
 
 const CHARS = {

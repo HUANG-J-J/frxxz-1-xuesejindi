@@ -25,22 +25,59 @@
       <span id="kills"></span>
       <button id="pauseBtn" type="button" aria-label="暂停">❚❚</button>
     </div>
-    <div id="slots"></div>
+    <div id="slots"><div id="slotsW"></div><div id="slotsP"></div></div>
     <div id="bossbar" hidden><span id="bossname"></span><div class="bar"><i id="bossfill"></i></div></div>
     <div id="warn" hidden></div>
     <div id="streak"></div>
   </div>
   <div id="banner" aria-live="polite"></div>
-  <div id="say" hidden aria-live="polite"><p></p><small></small></div>
+  <div id="say" class="dlg" hidden aria-live="polite"><canvas id="sayPortrait" width="48" height="40"></canvas><div class="dlg-text"><b>韩立</b><p></p><small></small></div></div>
 
-  <section id="title" class="panel">
-    <div class="box title-box">
+  <section id="title" class="home">
+    <header class="home-head">
       <h1>血色禁地</h1>
-      <p class="fan">《凡人修仙传》同人二创 · 非官方 · 不盈利</p>
-      <p class="tag">韩立孤身入禁地。妖兽横行、各派厮杀，夺下筑基灵药，活着出去。</p>
+      <p class="fan">《凡人修仙传》同人二创</p>
+    </header>
+    <nav class="home-menu" aria-label="主菜单">
       <button id="startBtn" class="primary" type="button">入禁地</button>
-      <button class="sound-btn ghost" type="button" aria-pressed="true">声音：开</button>
-      <p id="keysHint" class="hint"></p>
+      <div class="home-row">
+        <button id="codexBtn" class="ghost" type="button">功法图鉴</button>
+        <button id="howBtn" class="ghost" type="button">玩法</button>
+        <button class="sound-btn ghost" type="button" aria-pressed="true">声音：开</button>
+      </div>
+      <p id="record" class="record"></p>
+    </nav>
+    <p class="home-foot">非官方 · 不盈利 · 角色与设定归原作所有</p>
+  </section>
+
+  <section id="codex" class="panel" hidden>
+    <div class="box sheet">
+      <h2>功法图鉴</h2>
+      <div class="sheet-body">
+        <h3>武器 <small>最多 5 件，练满 5 级后配上对应功法即可进化</small></h3>
+        <ul id="codexW" class="codex"></ul>
+        <h3>功法 <small>最多 5 门</small></h3>
+        <ul id="codexP" class="codex"></ul>
+      </div>
+      <button class="ghost back" type="button">返回</button>
+    </div>
+  </section>
+
+  <section id="how" class="panel" hidden>
+    <div class="box sheet">
+      <h2>玩法</h2>
+      <div class="sheet-body how">
+        <p id="keysHint"></p>
+        <ul>
+          <li>一路往下走，洞底有筑基灵药。路上三道禁制：炼气五层开第一道，斩封岳开第二道，炼气十一层开第三道。</li>
+          <li>每升一级三选一。储物袋、珍稀药草也能升级功法。</li>
+          <li>武器练满 5 级，又学了配对的功法（见功法图鉴），再开一个储物袋或服一株珍稀药草，就能进化成超武。</li>
+          <li>两侧毒瘴，越待越疼。浅处灵气有限，修为会卡瓶颈，得往深处走。</li>
+          <li>封岳撑开黄罗伞时挡下一切飞行法器，近身打他，或者用天雷子、金光砖。</li>
+          <li>洞底有大妖守着灵药，南宫婉会助你一臂之力。</li>
+        </ul>
+      </div>
+      <button class="ghost back" type="button">返回</button>
     </div>
   </section>
 
@@ -74,6 +111,7 @@
       <ul id="techList"></ul>
       <button id="resumeBtn" class="primary" type="button">继续</button>
       <button id="restartBtn" class="ghost" type="button">重入禁地</button>
+      <button class="ghost home-btn" type="button">回主页</button>
       <button class="sound-btn ghost" type="button" aria-pressed="true">声音：开</button>
     </div>
   </section>
@@ -83,8 +121,9 @@
       <h2 id="overTitle"></h2>
       <p id="overNote" class="hint"></p>
       <dl id="stats"></dl>
-      <button id="retryBossBtn" class="primary" type="button" hidden>从墨蛟战重来</button>
+      <button id="retryBossBtn" class="primary" type="button" hidden>从洞中一战重来</button>
       <button id="againBtn" class="primary" type="button">重入禁地</button>
+      <button class="ghost home-btn" type="button">回主页</button>
     </div>
   </section>
 
