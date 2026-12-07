@@ -1549,7 +1549,7 @@ function csScript(cs, dt) {
   const t = cs.t, b = G.boss, ng = npcs.find(n => n.ally);
   const at = (k, fn) => { if (t >= k && !cs['@' + k]) { cs['@' + k] = 1; fn(); } };
   at(.9, () => say('此处灵药不少，都小心些。', '', 1.7, 'nangong'));
-  at(2.6, () => { spawnJiao(); Sound.roar(); G.shake = 6; say('潭里有东西！', '', 1.1, 'disciple'); });
+  at(2.6, () => { spawnJiao(); Sound.roar(); Sound.startMusic('boss'); G.shake = 6; say('潭里有东西！', '', 1.1, 'disciple'); });
   at(3.4, () => say('不过是条黑鳞蟒。结阵，拿下它！', '', 1.6, 'nangong'));
   at(3.7, () => { G.boss.state = 'script'; G.boss.inv = true; });
   if (!b || b.state !== 'script') return;
@@ -1616,6 +1616,7 @@ function skipCutscene() {
   startBossFight();
 }
 function startBossFight() {
+  Sound.startMusic('boss');
   P.hidden = false; P.auto = null; puddles.length = 0; ebullets.clear(); G.say = null;
   G.phase = 'boss';
   const b = G.boss; b.state = 'chase'; b.st = 1.6; b.inv = false; b.scale = 1; b.ax = b.ay = 0;
@@ -1640,7 +1641,7 @@ function retryBoss() {
 }
 // 结局分镜：南宫婉走近 → 韩立去尸身上取「妖丹」→ 软乎乎的 → 炸开粉雾 → 认出是淫囊 → 三个时辰后 → 元神归她、其余归你 → 突破筑基
 function startEnding() {
-  G.phase = 'ending'; shots.clear(); ebullets.clear(); puddles.length = 0;
+  G.phase = 'ending'; shots.clear(); ebullets.clear(); puddles.length = 0; Sound.startMusic('roam');
   const c = JIAO.corpse, mid = c ? c.segs[4] : { x: ARENA.x, y: ARENA.y };
   const ng = npcs.find(n => n.ally); if (ng) { ng.tx = mid.x + 30; ng.ty = mid.y - 24; ng.sp = 60; }
   G.end = { stage: 0, t: 0, mist: false, sac: null };
@@ -2075,40 +2076,86 @@ function drawArena() {
   spr('rubble', ARENA.x, ARENA.y - ARENA.r - 2);
 }
 // ---------- 主页背景：血色天空、远山、血雾、李化元骑龙、崖上的韩立、飘火星 ----------
-const HOME_EMBERS = [];
-function ridge(x, s) { return Math.abs(Math.sin(x * .011 + s)) * 38 + Math.sin(x * .029 + s * 2) * 14 + Math.sin(x * .071 + s * 3) * 5; }
-function drawHome() {
-  const t = performance.now() / 1000;
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  const sky = ['#10060a', '#170810', '#1f0b13', '#2a0e17', '#36111a', '#43141c', '#52181e', '#62201f'], skyH = LH * .66;
-  for (let i = 0; i < sky.length; i++) { g.fillStyle = sky[i]; g.fillRect(0, Math.floor(skyH * i / sky.length), LW, Math.ceil(skyH / sky.length) + 1); }
-  // 血月
-  const mx = Math.round(LW * .76), my = Math.round(LH * .2);
-  g.globalCompositeOperation = 'lighter'; discPx(mx, my, 46, 'rgba(160,40,30,.12)'); discPx(mx, my, 36, 'rgba(180,50,40,.15)'); g.globalCompositeOperation = 'source-over';
-  discPx(mx, my, 26, '#b8402e'); discPx(mx - 3, my - 3, 22, '#d0573c'); discPx(mx + 7, my + 5, 4, '#b8402e'); discPx(mx - 9, my + 8, 3, '#b8402e'); discPx(mx + 2, my - 11, 2, '#b8402e');
-  // 远山两层，中间夹一层流动的血雾
-  const layer = (base, s, col, drift) => { g.fillStyle = col; for (let x = 0; x < LW; x += 2) { const h = ridge(x + drift, s); g.fillRect(x, Math.round(base - h), 2, LH); } };
-  layer(LH * .5, 1.3, '#2e0f16', t * 2);
-  for (let i = 0; i < 4; i++) { const y = LH * (.42 + i * .04), x = ((t * (6 + i * 3) + i * 97) % (LW + 200)) - 200; g.fillStyle = `rgba(150,40,45,${.10 + i * .03})`; g.fillRect(Math.round(x), Math.round(y), 200, 6); g.fillRect(Math.round(x + 260 - LW), Math.round(y + 3), 160, 4); }
-  layer(LH * .58, 4.2, '#1d090e', t * 4);
-  // 李化元骑龙
-  const dr = NS.li_dragon;
-  if (dr) g.drawImage(dr.c, (Math.floor(t / .45) % 2) * dr.w, 0, dr.w, dr.h, Math.round(LW / 2 - dr.w / 2 + Math.sin(t * .35) * 18), Math.round(LH * .25 + Math.sin(t * 1.1) * 3), dr.w, dr.h);
-  // 近处崖顶 + 韩立（2 倍）
-  const cy = Math.round(LH * .62);
-  g.fillStyle = '#0d0507'; for (let x = 0; x < LW; x += 2) { const h = x < LW * .42 ? 10 + Math.sin(x * .09) * 3 : -6 + Math.sin(x * .05) * 4 + (x - LW * .42) * .05; g.fillRect(x, Math.round(cy - h), 2, LH); }
-  g.fillStyle = '#2a1418'; for (let x = 0; x < LW * .42; x += 2) g.fillRect(x, Math.round(cy - 10 - Math.sin(x * .09) * 3), 2, 1);
-  const hi = NS.han_idle;
-  if (hi) { const fr = Math.floor(t / .6) % hi.n; g.drawImage(hi.c, fr * hi.w, 0, hi.w, hi.h, Math.round(LW * .2 - hi.w), Math.round(cy - 10 - hi.h * 2), hi.w * 2, hi.h * 2); }
-  // 崖下禁地透上来的红光
-  for (let i = 0; i < 10; i++) { g.fillStyle = `rgba(170,30,40,${.05 + i * .012})`; g.fillRect(0, Math.round(cy + 30 + i * (LH - cy) / 10), LW, Math.ceil((LH - cy) / 10)); }
-  // 火星
+const HOME_EMBERS = [], HOME_PETALS = [];
+let homeLogoSet = false, homeTree = null;
+function homeParticles(t) {
+  // 火星往上飘
   if (HOME_EMBERS.length < 60 && Math.random() < .5) HOME_EMBERS.push({ x: Math.random() * LW, y: LH + 4, v: 14 + Math.random() * 26, w: Math.random() * 6, life: 0 });
   for (let i = HOME_EMBERS.length - 1; i >= 0; i--) {
     const e = HOME_EMBERS[i]; e.life += 1 / 60; e.y -= e.v / 60; e.x += Math.sin(t * 2 + e.w) * .3;
     if (e.y < LH * .2) { HOME_EMBERS.splice(i, 1); continue; }
     g.fillStyle = e.w > 3 ? '#ff9a50' : '#ff5a3a'; g.fillRect(Math.round(e.x), Math.round(e.y), e.w > 5 ? 2 : 1, e.w > 5 ? 2 : 1);
   }
+  // 红色落花斜着飘下
+  if (HOME_PETALS.length < 26 && Math.random() < .12) HOME_PETALS.push({ x: Math.random() * LW * 1.2, y: -6, vx: -(8 + Math.random() * 14), vy: 18 + Math.random() * 16, s: Math.random() * 6 });
+  for (let i = HOME_PETALS.length - 1; i >= 0; i--) {
+    const p = HOME_PETALS[i]; p.x += (p.vx + Math.sin(t * 1.5 + p.s) * 10) / 60; p.y += p.vy / 60;
+    if (p.y > LH + 6) { HOME_PETALS.splice(i, 1); continue; }
+    g.fillStyle = p.s > 3 ? '#d83a48' : '#f06a70'; const fl = Math.sin(t * 4 + p.s) > 0;
+    g.fillRect(Math.round(p.x), Math.round(p.y), fl ? 2 : 1, fl ? 1 : 2);
+  }
+}
+function homeLogo() {
+  if (homeLogoSet || !NS.home_logo) return;
+  homeLogoSet = true;
+  const h = $('#homeTitle'), s = NS.home_logo, c = document.createElement('canvas'); c.width = s.w; c.height = s.h; c.getContext('2d').drawImage(s.c, 0, 0, s.w, s.h, 0, 0, s.w, s.h);
+  c.setAttribute('aria-hidden', 'true'); h.classList.add('has-logo'); h.append(c);
+}
+function ridge(x, s) { return Math.abs(Math.sin(x * .011 + s)) * 38 + Math.sin(x * .029 + s * 2) * 14 + Math.sin(x * .071 + s * 3) * 5; }
+function drawHome() {
+  const t = performance.now() / 1000;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  homeLogo();
+  const bg = NS.home_bg;
+  if (bg && LH >= LW) {
+    // 竖屏：主视觉铺满（cover），留着落花、火星和一层缓慢流动的血雾
+    const k = Math.max(LW / bg.w, LH / bg.h), w = Math.round(bg.w * k), h = Math.round(bg.h * k);
+    g.drawImage(bg.c, 0, 0, bg.w, bg.h, Math.round((LW - w) / 2), Math.round((LH - h) / 2), w, h);
+    for (let i = 0; i < 3; i++) { const y = LH * (.46 + i * .05), x = ((t * (5 + i * 3) + i * 120) % (LW + 220)) - 220; g.fillStyle = `rgba(150,40,45,${.07 + i * .02})`; g.fillRect(Math.round(x), Math.round(y), 220, 5); }
+    homeParticles(t);
+    return;
+  }
+  const sky = ['#10060a', '#170810', '#1f0b13', '#2a0e17', '#36111a', '#43141c', '#52181e', '#62201f'], skyH = LH * .66;
+  for (let i = 0; i < sky.length; i++) { g.fillStyle = sky[i]; g.fillRect(0, Math.floor(skyH * i / sky.length), LW, Math.ceil(skyH / sky.length) + 1); }
+  // 星点
+  for (let i = 0; i < 40; i++) { const x = (hash(i, 1, 61) * LW) | 0, y = (hash(i, 2, 61) * LH * .4) | 0, tw = Math.sin(t * 2 + i) > .6; g.fillStyle = tw ? 'rgba(255,220,200,.7)' : 'rgba(255,200,190,.3)'; g.fillRect(x, y, 1, 1); }
+  // 血月
+  const mx = Math.round(LW * .76), my = Math.round(LH * .2);
+  g.globalCompositeOperation = 'lighter'; discPx(mx, my, 46, 'rgba(160,40,30,.12)'); discPx(mx, my, 36, 'rgba(180,50,40,.15)'); g.globalCompositeOperation = 'source-over';
+  discPx(mx, my, 26, '#b8402e'); discPx(mx - 3, my - 3, 22, '#d0573c'); discPx(mx + 7, my + 5, 4, '#b8402e'); discPx(mx - 9, my + 8, 3, '#b8402e'); discPx(mx + 2, my - 11, 2, '#b8402e');
+  // 飘过血月的暗云
+  for (let i = 0; i < 3; i++) { const cx = ((t * (4 + i * 2) + i * 160) % (LW + 240)) - 120, cy = LH * (.17 + i * .05); g.fillStyle = `rgba(30,8,14,${.55 - i * .1})`; for (let k = 0; k < 5; k++) discPx(cx + k * 16, cy + Math.sin(k * 1.7) * 3, 9 + (k % 3) * 3, g.fillStyle); }
+  // 远山两层，中间夹一层流动的血雾
+  const layer = (base, s, col, drift) => { g.fillStyle = col; for (let x = 0; x < LW; x += 2) { const h = ridge(x + drift, s); g.fillRect(x, Math.round(base - h), 2, LH); } };
+  layer(LH * .5, 1.3, '#2e0f16', t * 2);
+  for (let i = 0; i < 4; i++) { const y = LH * (.42 + i * .04), x = ((t * (6 + i * 3) + i * 97) % (LW + 200)) - 200; g.fillStyle = `rgba(150,40,45,${.10 + i * .03})`; g.fillRect(Math.round(x), Math.round(y), 200, 6); g.fillRect(Math.round(x + 260 - LW), Math.round(y + 3), 160, 4); }
+  // 地平线上那道禁制光幕
+  const gy = Math.round(LH * .53);
+  g.globalCompositeOperation = 'lighter';
+  for (let x = 0; x < LW; x += 2) { const h = 3 + Math.round(Math.sin(x * .08 + t * 2) * 2 + Math.sin(x * .023 - t) * 2); g.fillStyle = (x / 2) % 4 ? 'rgba(120,170,255,.16)' : 'rgba(200,225,255,.3)'; g.fillRect(x, gy - h, 2, h * 2); }
+  g.fillStyle = 'rgba(120,160,255,.05)'; g.fillRect(0, gy - 26, LW, 26);
+  g.globalCompositeOperation = 'source-over';
+  layer(LH * .58, 4.2, '#1d090e', t * 4);
+  // 李化元骑龙
+  const dr = NS.li_dragon;
+  // 横屏时中间一列是标题和按钮，龙放到左上角的空处，别压字
+  const wide = LW > LH;
+  if (dr) g.drawImage(dr.c, (Math.floor(t / .45) % 2) * dr.w, 0, dr.w, dr.h, Math.round(wide ? Math.max(2, LW * .22 - dr.w) + Math.sin(t * .35) * 6 : LW / 2 - dr.w / 2 + Math.sin(t * .35) * 18), Math.round(LH * (wide ? .1 : .25) + Math.sin(t * 1.1) * 3), dr.w, dr.h);
+  // 近处崖顶 + 韩立（2 倍）
+  const cy = Math.round(LH * .62);
+  g.fillStyle = '#0d0507'; for (let x = 0; x < LW; x += 2) { const h = x < LW * .42 ? 10 + Math.sin(x * .09) * 3 : -6 + Math.sin(x * .05) * 4 + (x - LW * .42) * .05; g.fillRect(x, Math.round(cy - h), 2, LH); }
+  g.fillStyle = '#2a1418'; for (let x = 0; x < LW * .42; x += 2) g.fillRect(x, Math.round(cy - 10 - Math.sin(x * .09) * 3), 2, 1);
+  const hi = NS.han_idle;
+  if (hi) { const fr = Math.floor(t / .6) % hi.n; g.drawImage(hi.c, fr * hi.w, 0, hi.w, hi.h, Math.round(LW * .2 - hi.w), Math.round(cy - 10 - hi.h * 2), hi.w * 2, hi.h * 2); }
+  // 右前景一棵大树的剪影
+  const tb = NS.tree_big_forest;
+  if (tb) {
+    if (!homeTree) { homeTree = document.createElement('canvas'); homeTree.width = tb.w; homeTree.height = tb.h; const c = homeTree.getContext('2d'); c.drawImage(tb.f, 0, 0, tb.w, tb.h, 0, 0, tb.w, tb.h); c.globalCompositeOperation = 'source-atop'; c.fillStyle = 'rgba(22,5,9,.78)'; c.fillRect(0, 0, tb.w, tb.h); }
+    g.drawImage(homeTree, Math.round(LW - tb.w * 1.6 + 26), Math.round(cy + 4 - tb.h * 2), tb.w * 2, tb.h * 2);
+  }
+  // 崖下禁地透上来的红光
+  for (let i = 0; i < 10; i++) { g.fillStyle = `rgba(170,30,40,${.05 + i * .012})`; g.fillRect(0, Math.round(cy + 30 + i * (LH - cy) / 10), LW, Math.ceil((LH - cy) / 10)); }
+  homeParticles(t);
 }
 function render(alpha) {
   if (G.mode === 'title') { drawHome(); sctx.drawImage(low, 0, 0, LW * K, LH * K); return; }

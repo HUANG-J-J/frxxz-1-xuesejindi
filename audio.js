@@ -1,5 +1,5 @@
 'use strict';
-// 声音全部用 Web Audio 现场合成：五声音阶拨弦配乐 + 法术音效
+// 音效用 Web Audio 现场合成；配乐优先放 music/ 下的曲子（跑图 roam、Boss 战 boss，循环、交叉淡入），加载不到就退回现场合成的五声音阶拨弦
 const Sound = (() => {
   let ctx = null, master, music, musicLP, musicGain, sfx, noiseBuf;
   let enabled = localStorage.getItem('xsjd-sound') !== 'off';
@@ -178,7 +178,8 @@ const Sound = (() => {
     g.gain.setTargetAtTime(0, ctx.currentTime, .3);
     oscs.forEach(o => o.stop(ctx.currentTime + 1.5));
   }
-  function startMusic() {
+  // 现场合成的配乐（没有曲子文件时用）
+  function startSynth() {
     if (!ensure() || timer) return;
     nextTime = ctx.currentTime + .12; step = 0; phrase = []; seedN = 7 + Math.floor(Math.random() * 1000);
     startDrone();
@@ -187,7 +188,32 @@ const Sound = (() => {
       while (nextTime < ctx.currentTime + .25) { schedule(step++, nextTime); nextTime += STEP; }
     }, 50);
   }
-  function stopMusic() { clearInterval(timer); timer = null; if (ctx) stopDrone(); }
+  function stopSynth() { clearInterval(timer); timer = null; if (ctx) stopDrone(); }
+  // ---------- 曲子：music/roam.mp3（跑图）、music/boss.mp3（墨蛟战），循环播放，换曲交叉淡入 ----------
+  const TRACK_URL = { roam: 'music/roam.mp3', boss: 'music/boss.mp3' };
+  const buffers = {};
+  let loadStarted = false, musicOn = false, want = 'roam', cur = null;
+  function loadTracks() {
+    if (loadStarted || !ctx) return; loadStarted = true;
+    for (const k in TRACK_URL) fetch(TRACK_URL[k]).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
+      .then(b => ctx.decodeAudioData(b)).then(buf => { buffers[k] = buf; if (musicOn && want === k && (!cur || cur.name !== k)) playBuf(k); })
+      .catch(() => {});
+  }
+  function fadeOut(c, sec) { if (!c) return; const t = ctx.currentTime; c.g.gain.cancelScheduledValues(t); c.g.gain.setValueAtTime(c.g.gain.value, t); c.g.gain.linearRampToValueAtTime(0, t + sec); c.src.stop(t + sec + .05); }
+  function playBuf(name) {
+    stopSynth();
+    const t = ctx.currentTime, src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = buffers[name]; src.loop = true; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1.3, t + 1.5);
+    src.connect(g); g.connect(music); src.start(t);
+    fadeOut(cur, 1.5); cur = { name, src, g };
+  }
+  function startMusic(name = 'roam') {
+    if (!ensure()) return;
+    musicOn = true; want = name; loadTracks();
+    if (buffers[name]) { if (!cur || cur.name !== name) playBuf(name); }
+    else if (!cur) startSynth();
+  }
+  function stopMusic() { musicOn = false; stopSynth(); if (cur) { fadeOut(cur, .4); cur = null; } }
 
   return {
     ensure,
@@ -200,7 +226,7 @@ const Sound = (() => {
     },
     setIntensity(n) { if (n !== intensity) { intensity = n; phraseUses = 2; } },
     get intensity() { return intensity; },
-    get playing() { return !!timer; },
+    get playing() { return musicOn; },
     startMusic, stopMusic,
     pickup, hit, kill, slash, knife, sword, fire, thread, shield, flag, ring, brickPre, brickHit, seed, giant,
     hurt, dodge, heartbeat, levelUp, evolve, chestTick, roar, slam, spit, molt, telegraph, gateBuzz, deflect, blip, heart, rumble, duck,
