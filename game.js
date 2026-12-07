@@ -171,25 +171,40 @@ function avoidSolid(e, vx, vy) {
   }
   return null;
 }
+// 从 (c, r) 往步数更少的邻格走一步（斜走不抄崖角；一样少时挑更朝韩立的）；没路返回 -1，否则返回 r * TCOLS + c
+function flowStep(c, r) {
+  const lr = r - fRow0, D0 = FD[lr * TCOLS + c], dx0 = P.x - (TGX + (c + .5) * TC), dy0 = P.y - (r + .5) * TC, l0 = Math.hypot(dx0, dy0) || 1;
+  let best = D0, bi = -1, bd = 1e9;
+  for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+    if (!dr && !dc) continue;
+    const nc = c + dc, nlr = lr + dr; if (nc < 0 || nc >= TCOLS || nlr < 0 || nlr >= FH) continue;
+    const Dn = FD[nlr * TCOLS + nc]; if (Dn < 0 || Dn >= D0 || Dn > best) continue;
+    if (!fLink(r, c, r + dr, nc)) continue;
+    if (dr && dc && !(fLink(r, c, r + dr, c) && fLink(r, c, r, nc) && fLink(r + dr, c, r + dr, nc) && fLink(r, nc, r + dr, nc))) continue;
+    const al = -(dc * dx0 + dr * dy0) / (Math.hypot(dc, dr) * l0);
+    if (Dn < best || al < bd) { best = Dn; bd = al; bi = (r + dr) * TCOLS + nc; }
+  }
+  return bi;
+}
+// 妖物到韩立的直线上每半格查一次：都是它这层能站的格子才算"中间没挡着"
+function losClear(e) {
+  const dx = P.x - e.x, dy = P.y - e.y, n = Math.ceil(Math.hypot(dx, dy) / (TC * .5));
+  for (let k = 1; k < n; k++) if (!tOk(e, tIdx(e.x + dx * k / n, e.y + dy * k / n))) return false;
+  return true;
+}
+// 妖物该往哪走：直线没挡着就直冲（返回 null）；挡着就沿步数往前看 3 格、对着那一格走（方向平顺，不在格子间来回抖）。
+// 直线每 0.15 秒查一次；能直冲了也再照着寻路走 0.3 秒，别在"直冲 / 绕路"的边界上来回切（原来会左右来回摆）
 function flowDir(e, sp, force) {
   const c = Math.floor((e.x - TGX) / TC), r = Math.floor(e.y / TC), lr = r - fRow0;
   if (c < 0 || c >= TCOLS || lr < 0 || lr >= FH) return null;
   const D0 = FD[lr * TCOLS + c]; if (D0 < 0) return null;
-  const pc = Math.floor((P.x - TGX) / TC), pr = Math.floor(P.y / TC);
-  if (!force && D0 <= Math.abs(pc - c) + Math.abs(pr - r) + 1) return null; // 中间没挡着：直冲（上一帧被挡住了就老实按步数走）
-  let best = D0, bc = -1, br = -1, bd = 1e9;
-  const dx0 = P.x - e.x, dy0 = P.y - e.y;
-  for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
-    if (!dr && !dc) continue;
-    const nc = c + dc, nlr = lr + dr; if (nc < 0 || nc >= TCOLS || nlr < 0 || nlr >= FH) continue;
-    const Dn = FD[nlr * TCOLS + nc]; if (Dn < 0 || Dn > best) continue;
-    if (!fLink(r, c, r + dr, nc)) continue;
-    if (dr && dc && !(fLink(r, c, r + dr, c) && fLink(r, c, r, nc) && fLink(r + dr, c, r + dr, nc) && fLink(r, nc, r + dr, nc))) continue; // 斜走不抄崖角
-    const tx = TGX + (nc + .5) * TC - e.x, ty = (r + dr + .5) * TC - e.y, al = -(tx * dx0 + ty * dy0) / ((Math.hypot(tx, ty) || 1) * (Math.hypot(dx0, dy0) || 1));
-    if (Dn < best || al < bd) { best = Dn; bd = al; bc = nc; br = r + dr; }
-  }
-  if (bc < 0 || best >= D0) return null;
-  const tx = TGX + (bc + .5) * TC - e.x, ty = (br + .5) * TC - e.y, l = Math.hypot(tx, ty) || 1;
+  if (force || (e.losT -= STEP) <= 0) { e.losT = .15; e.los = !force && losClear(e); }
+  if (!e.los) e.flowT = .3;
+  if (!(e.flowT > 0) || D0 <= 1) return null;
+  let cc = c, cr = r;
+  for (let k = 0; k < 3; k++) { const i = flowStep(cc, cr); if (i < 0) break; cr = (i / TCOLS) | 0; cc = i - cr * TCOLS; if (FD[(cr - fRow0) * TCOLS + cc] <= 1) break; }
+  if (cc === c && cr === r) return null;
+  const tx = TGX + (cc + .5) * TC - e.x, ty = (cr + .5) * TC - e.y, l = Math.hypot(tx, ty) || 1;
   FLOW[0] = tx / l * sp; FLOW[1] = ty / l * sp; return FLOW;
 }
 // 景物、物件别放在崖壁、台阶口、高低交界上
@@ -369,7 +384,7 @@ function spawnEnemy(type, x, y) {
     id: uid++, type, def: d, x, y, px: x, py: y, kx: 0, ky: 0, hp: d.hp * mul, maxHp: d.hp * mul, r: d.r, speed: d.speed * rand(.9, 1.1),
     dmg: d.dmg * (d.boss ? 1 : 1 + G.t / 900), mass: d.mass, flash: 0, slowT: 0, netT: 0, shieldCd: 0, flagCd: 0, face: 1, seed: Math.random() * 100,
     state: 'chase', st: rand(1, 2), ax: 0, ay: 0, ang: 0, cycle: 0, formT: 0, fv: null, fc: null, fsp: 0, kind: '', arena: false, shootT: rand(1.5, 3), owner: null, si: 0, stamp: 0, inv: false, umb: false, umbT: 3,
-    fuT: 4, phase2: false, molted: false, lv: undefined, onSt: -1, reg: -1, blk: false, chain: 0, chainOn: false, combo: 0, tx: 0, ty: 0, scale: 1, cast: 0, stoneT: 0, stoneCd: rand(3, 6), shotT: d.shot ? rand(d.shot.cd[0], d.shot.cd[1]) : 0,
+    fuT: 4, phase2: false, molted: false, lv: undefined, onSt: -1, reg: -1, blk: false, svx: 0, flowT: 0, los: true, losT: 0, chain: 0, chainOn: false, combo: 0, tx: 0, ty: 0, scale: 1, cast: 0, stoneT: 0, stoneCd: rand(3, 6), shotT: d.shot ? rand(d.shot.cd[0], d.shot.cd[1]) : 0,
   });
   return e;
 }
@@ -648,11 +663,15 @@ function updateEnemies(dt) {
     }
     e.x += (vx + e.kx) * dt; e.y += (vy + e.ky) * dt;
     e.kx *= .84; e.ky *= .84;
-    if (Math.abs(vx) > 1) e.face = vx < 0 ? -1 : 1;
     if (G.phase === 'roam') {
       if (e.y < TOP_Y - 20) e.y = TOP_Y - 20;
       if (!e.def.boss) { e.x = clamp(e.x, -HALF - 80, HALF + 80); pushOut(e, e.r); const want = Math.hypot(vx, vy) * dt; e.blk = want > .2 && Math.hypot(e.x - e.px, e.y - e.py) < want * .4; }
     }
+    // 朝向：看最近几帧真正往哪边走（被墙挡着原地抖不算），横向够快才翻面
+    e.svx = e.svx * .8 + (e.x - e.px) / dt * .2;
+    if (!e.def.boss && d < e.r + P.hr + 6) { if (dx * e.face < -4) e.face = -e.face; } // 贴身时面朝韩立（韩立明显换到另一边才翻），不跟着推挤翻面
+    else if (e.def.boss ? Math.abs(vx) > 1 : Math.abs(e.svx) > 6) e.face = (e.def.boss ? vx : e.svx) < 0 ? -1 : 1;
+    if (e.flowT > 0) e.flowT -= dt;
     if (d < e.r + P.hr && e.def.ai !== 'jiao') hurtPlayer(e.dmg, e.x, e.y);
   }
 }
