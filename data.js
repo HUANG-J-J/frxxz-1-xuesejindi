@@ -11,7 +11,7 @@ const WEAPONS = {
   blades: { name: '金蚨子母刃', seal: '刃', cls: 'ranged', pair: 'sense', evo: '子母刃·八刃',
     d: ['子刃飞去又飞回', '子刃 3 柄', '子刃 5 柄', '子刃 6 柄', '八柄齐出，伤害大增'],
     evoD: '八柄子刃在妖群里追着穿来穿去，不再收回。' },
-  brick: { name: '金光砖', seal: '砖', cls: 'heavy', pair: 'spring', evo: '金光砖·山岳', minLevel: 19,
+  brick: { name: '金光砖', seal: '砖', cls: 'heavy', pair: 'spring', evo: '金光砖·山岳',
     d: ['砸向妖物最密处', '伤害、范围提升', '冷却缩短', '伤害、范围提升', '伤害、范围大增'],
     evoD: '金砖胀至小山大小，压中的小妖当场毙命。' },
   seed: { name: '天雷子', seal: '雷', cls: 'heavy', pair: 'beads', evo: '混元雷珠',

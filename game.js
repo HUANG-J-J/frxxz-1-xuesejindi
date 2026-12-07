@@ -9,51 +9,146 @@ const OUTSIDE_TOP = -70, DRAGON_Y = -66, CAM_TOP = -150;
 // 毒瘴边：两侧各自弯曲（离中线 HALF-22 ～ HALF+22），伤害判定和画面用同一条线
 function edgeX(y, side) { return HALF + Math.sin(y * .011 + (side > 0 ? 0 : 2.1)) * 15 + Math.sin(y * .037 + (side > 0 ? 1.3 : 4)) * 7; }
 function inMiasma(x, y, pad = 0) { return Math.abs(x) > edgeX(y, x < 0 ? -1 : 1) - pad; }
-// 高低差（学星露谷）：两侧贴边的台地，高出地面一块。顶面能走，四周是边，南面崖壁靠路中间那头开一个台阶口，从这里上下
-const PLATS = [];
-function buildPlats() {
-  PLATS.length = 0;
-  let side = 1, y = 380;
-  while (y < BOTTOM_Y - 260) {
-    side = -side;
-    const w = 150 + ((y * 131) % 61), h = 40 + ((y * 37) % 31), x0 = side < 0 ? -HALF - 30 : HALF + 30 - w;
-    const bad = GATES.some(gt => Math.abs(gt.y - y) < 120) || Math.abs(y - FENG_Y) < 140 || HERB_SPOTS.some(([hx, hy]) => hx > x0 - 24 && hx < x0 + w + 24 && hy > y - 34 && hy < y + h + 44);
-    if (!bad) {
-      const p = { x: x0, y, w, h, f: 11, sw: 24 };
-      p.sx = side < 0 ? x0 + w - 40 : x0 + 16; // 台阶口在靠路中间那头
-      const T = 3, top = y + h; // 墙：北、西、东三条边 + 南面崖壁（台阶口处断开）
-      p.walls = [[x0, y - T, w, T], [x0 - T, y - T, T, h + p.f + T], [x0 + w, y - T, T, h + p.f + T], [x0, top, p.sx - x0, p.f], [p.sx + p.sw, top, x0 + w - p.sx - p.sw, p.f]];
-      PLATS.push(p);
+// 高低差（学星露谷）：地图按 12×12 的格子记地势。贴边的大块高地（+1，有的上面再叠一层 +2）、路中间往下陷的洼地（-1）。
+// 高地南面、洼地北面是两格高的崖壁（实心），只能走台阶上下；高低不同的两格之间互相挡着
+const TC = 12, TFC = 2, TGX = -HALF - 84, TCOLS = Math.ceil((2 * HALF + 168) / TC), TROWS = Math.ceil((BOTTOM_Y + 40) / TC);
+const TKIND = new Uint8Array(TCOLS * TROWS);          // 0 能走 · 1 崖壁 · 2 台阶
+const TREG = new Int16Array(TCOLS * TROWS).fill(-1);  // 属于哪块地势（-1 = 平地）
+const REG = [];
+// side：贴哪边；w：从毒瘴边往里伸多宽；sub：上面再叠一层；pit：洼地（x0～x1）
+const REG_DEF = [
+  { side: 1, y0: 360, y1: 720, w: 200 },
+  { pit: true, x0: -110, x1: 30, y0: 860, y1: 990 },
+  { side: -1, y0: 1080, y1: 1470, w: 195, sub: { y0: 1140, y1: 1330, w: 140 } },
+  { side: 1, y0: 1720, y1: 2130, w: 210, sub: { y0: 1780, y1: 1980, w: 145 } },
+  { pit: true, x0: 40, x1: 160, y0: 2190, y1: 2300 },
+  { side: -1, y0: 2770, y1: 3110, w: 185 },
+  { pit: true, x0: 60, x1: 170, y0: 2830, y1: 2930 },
+  { side: 1, y0: 3330, y1: 3710, w: 205, sub: { y0: 3390, y1: 3590, w: 145 } },
+  { pit: true, x0: -40, x1: 90, y0: 3880, y1: 4000 },
+  { side: -1, y0: 4120, y1: 4570, w: 210, sub: { y0: 4190, y1: 4420, w: 150 } },
+];
+const lvOfReg = g => g < 0 ? 0 : REG[g].lv;
+function addReg(def, lv, parent) {
+  const id = REG.length, Rg = { id, lv, parent, pit: !!def.pit, cols: [], edges: [] };
+  let c0, c1;
+  if (def.pit) { c0 = Math.floor((def.x0 - TGX) / TC); c1 = Math.floor((def.x1 - TGX) / TC); }
+  else { const ci = Math.floor((def.side * (HALF - def.w) - TGX) / TC); if (def.side < 0) { c0 = 0; c1 = ci; } else { c0 = ci; c1 = TCOLS - 1; } }
+  const R0 = Math.round(def.y0 / TC), R1 = Math.round(def.y1 / TC), H = R1 - R0, n = Math.max(1, c1 - c0), sd = def.y0 * .013;
+  const pc = parent >= 0 ? REG[parent].cols : null;
+  for (let c = c0; c <= c1; c++) {
+    // t：0 = 贴边那头，1 = 伸进路中间的尖；洼地两头都收圆
+    const t = def.pit ? Math.abs((c - c0) / n * 2 - 1) : def.side < 0 ? (c - c0) / n : (c1 - c) / n, q = t > .68 ? ((t - .68) / .32) ** 2 : 0;
+    let ra = R0 + Math.round(q * H * .3 + 1.2 + Math.sin(c * .45 + sd) * 1.2), rb = R1 - Math.round(q * H * .24 + 1.2 + Math.sin(c * .38 + sd * 2.3) * 1.2);
+    if (pc) { const p = pc.find(k => k.c === c); if (!p) continue; ra = Math.max(ra, p.ra + 2); rb = Math.min(rb, p.rb - TFC - 2); }
+    if (rb - ra < TFC + 2) continue;
+    Rg.cols.push({ c, ra, rb, st: false, t });
+  }
+  if (Rg.cols.length < 5) return -1;
+  // 台阶：三列宽。高地开在靠路中间那段的南面崖壁上，洼地开在北面崖壁正中
+  let si = 1;
+  if (def.pit) si = Math.max(1, Math.min(Rg.cols.length - 2, Rg.cols.length >> 1));
+  else { let best = 1e9; for (let i = 1; i < Rg.cols.length - 1; i++) { const d = Math.abs(Rg.cols[i].t - (def.stT || .6)); if (d < best) { best = d; si = i; } } }
+  const sc = Rg.cols.slice(si - 1, si + 2);
+  if (def.pit) { const m = Math.max(...sc.map(k => k.ra)); for (const k of sc) { k.ra = m; k.st = true; } }
+  else { const m = Math.min(...sc.map(k => k.rb)); for (const k of sc) { k.rb = m; k.st = true; } }
+  const f0 = def.pit ? sc[0].ra : sc[0].rb - TFC + 1, top = f0 * TC, bot = (f0 + TFC) * TC, x0 = TGX + sc[0].c * TC, x1 = TGX + (sc[2].c + 1) * TC;
+  Rg.st = { x0, x1, cx: (x0 + x1) / 2, top, bot, inY: def.pit ? bot + 8 : top - 8, outY: def.pit ? top - 8 : bot + 8 };
+  Rg.y0 = Math.min(...Rg.cols.map(k => k.ra)) * TC; Rg.y1 = (Math.max(...Rg.cols.map(k => k.rb)) + 1) * TC;
+  REG.push(Rg);
+  for (const k of Rg.cols) for (let r = k.ra; r <= k.rb; r++) {
+    const i = r * TCOLS + k.c, face = def.pit ? r < k.ra + TFC : r > k.rb - TFC;
+    TKIND[i] = face ? (k.st ? 2 : 1) : 0; TREG[i] = id;
+  }
+  return id;
+}
+function buildTerrain() {
+  for (const d of REG_DEF) {
+    const id = addReg(d, d.pit ? -1 : 1, -1);
+    if (d.sub && id >= 0) addReg({ ...d.sub, side: d.side, stT: .82 }, 2, id);
+  }
+  // 边沿：两块能走、但高低不同的格子之间，高的一侧描亮线、低的一侧压一道暗影
+  const lvAt = (c, r) => { if (c < 0 || r < 0 || c >= TCOLS || r >= TROWS) return 0; const i = r * TCOLS + c; return TKIND[i] ? null : lvOfReg(TREG[i]); };
+  for (let r = 0; r < TROWS; r++) for (let c = 0; c < TCOLS; c++) {
+    const a = lvAt(c, r); if (a === null) continue;
+    for (const [dc, dr] of [[1, 0], [0, 1]]) {
+      const b = lvAt(c + dc, r + dr); if (b === null || b === a) continue;
+      const ia = TREG[r * TCOLS + c], ib = c + dc < TCOLS && r + dr < TROWS ? TREG[(r + dr) * TCOLS + c + dc] : -1, own = Math.max(ia, ib);
+      if (own >= 0) REG[own].edges.push({ vert: dc === 1, x: TGX + (c + dc) * TC, y: (r + dr) * TC, hi: b > a ? 1 : -1 });
     }
-    y += 300 + ((y * 7919) % 121);
   }
 }
-function inPlat(x, y, pad = 0) { for (const p of PLATS) if (x > p.x - pad && x < p.x + p.w + pad && y > p.y - pad && y < p.y + p.h + p.f + pad) return true; return false; }
-// 圆和墙（矩形）碰撞：推到最近的一侧
+function tIdx(x, y) { const c = Math.floor((x - TGX) / TC), r = Math.floor(y / TC); return c < 0 || r < 0 || c >= TCOLS || r >= TROWS ? -1 : r * TCOLS + c; }
+// 这一格 o 能不能站：崖壁不行；台阶只连着它两头那两层；别的格子要和 o 同一层（站在台阶上时两头都算）
+function tOk(o, i) {
+  if (i < 0) return o.lv === 0 || (o.onSt >= 0 && lvOfReg(REG[o.onSt].parent) === 0);
+  const k = TKIND[i]; if (k === 1) return false;
+  const g_ = TREG[i];
+  if (k === 2) { const Q = REG[g_]; return o.lv === Q.lv || o.lv === lvOfReg(Q.parent); }
+  const l = lvOfReg(g_);
+  if (l === o.lv) return true;
+  if (o.onSt >= 0) { const Q = REG[o.onSt]; return l === Q.lv || l === lvOfReg(Q.parent); }
+  return false;
+}
+// 刚刷出来、或被脚本直接挪了位置：按脚下那格定层；卡在崖壁里就挪到最近能站的格子
+function settle(o) {
+  let i = tIdx(o.x, o.y);
+  if (i >= 0 && TKIND[i] === 1) {
+    out: for (let d = 1; d < 8; d++) for (const [dx, dy] of [[0, d], [0, -d], [d, 0], [-d, 0]]) {
+      const j = tIdx(o.x + dx * TC, o.y + dy * TC); if (j < 0 || TKIND[j] !== 1) { o.x += dx * TC; o.y += dy * TC; o.px = o.x; o.py = o.y; i = j; break out; }
+    }
+  }
+  const g_ = i < 0 ? -1 : TREG[i];
+  o.onSt = i >= 0 && TKIND[i] === 2 ? g_ : -1; o.reg = o.onSt >= 0 ? REG[g_].parent : g_; o.lv = lvOfReg(o.reg);
+}
+function terrainMove(o, r) {
+  if (o.lv === undefined) settle(o);
+  if (!tOk(o, tIdx(o.x, o.y))) {
+    if (tOk(o, tIdx(o.x, o.py))) o.y = o.py;
+    else if (tOk(o, tIdx(o.px, o.y))) o.x = o.px;
+    else if (tOk(o, tIdx(o.px, o.py))) { o.x = o.px; o.y = o.py; }
+    else settle(o);
+  }
+  const c0 = Math.floor((o.x - r - TGX) / TC), c1 = Math.floor((o.x + r - TGX) / TC), r0 = Math.floor((o.y - r) / TC), r1 = Math.floor((o.y + r) / TC);
+  for (let rr = Math.max(0, r0); rr <= Math.min(TROWS - 1, r1); rr++) for (let c = Math.max(0, c0); c <= Math.min(TCOLS - 1, c1); c++) {
+    const j = rr * TCOLS + c; if (!tOk(o, j)) pushRect(o, r, TGX + c * TC, rr * TC, TC, TC);
+  }
+  let i = tIdx(o.x, o.y);
+  if (!tOk(o, i)) { o.x = o.px; o.y = o.py; i = tIdx(o.x, o.y); if (!tOk(o, i)) { settle(o); return; } }
+  const k = i < 0 ? 0 : TKIND[i];
+  if (k === 2) o.onSt = TREG[i];
+  else { o.onSt = -1; o.reg = i < 0 ? -1 : TREG[i]; o.lv = lvOfReg(o.reg); }
+}
+// 景物、物件别放在崖壁、台阶口、高低交界上
+function terrBusy(x, y, pad = 0) {
+  const c0 = Math.floor((x - pad - TGX) / TC), c1 = Math.floor((x + pad - TGX) / TC), r0 = Math.floor((y - pad) / TC), r1 = Math.floor((y + pad) / TC);
+  let l0 = null;
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+    if (c < 0 || r < 0 || c >= TCOLS || r >= TROWS) { if (l0 === null) l0 = 0; else if (l0 !== 0) return true; continue; }
+    const i = r * TCOLS + c; if (TKIND[i]) return true;
+    const l = lvOfReg(TREG[i]); if (l0 === null) l0 = l; else if (l !== l0) return true;
+  }
+  for (const Q of REG) { const s = Q.st; if (x > s.x0 - 22 && x < s.x1 + 22 && y > s.top - 34 && y < s.bot + 34) return true; }
+  return false;
+}
+// 圆和矩形碰撞：推到最近的一侧
 function pushRect(o, r, x, y, w, h) {
   const bx1 = x + w, by1 = y + h, cx = clamp(o.x, x, bx1), cy = clamp(o.y, y, by1), dx = o.x - cx, dy = o.y - cy, d2 = dx * dx + dy * dy;
   if (d2 >= r * r) return;
   if (d2 > 1e-6) { const d = Math.sqrt(d2), k = (r - d) / d; o.x += dx * k; o.y += dy * k; }
   else { const l = o.x - x, rr = bx1 - o.x, t = o.y - y, b = by1 - o.y, m = Math.min(l, rr, t, b); if (m === l) o.x = x - r; else if (m === rr) o.x = bx1 + r; else if (m === t) o.y = y - r; else o.y = by1 + r; }
 }
-function pushOut(o, r) {
-  for (const p of PLATS) {
-    if (o.y < p.y - 24 || o.y > p.y + p.h + p.f + 24 || o.x < p.x - 24 || o.x > p.x + p.w + 24) continue;
-    for (const w of p.walls) pushRect(o, r, w[0], w[1], w[2], w[3]);
-  }
-  solidPush(o, r);
-}
-// 站在哪块台地的顶面上（-1 = 地面）
-function levelOf(x, y) { for (let i = 0; i < PLATS.length; i++) { const p = PLATS[i]; if (x > p.x && x < p.x + p.w && y > p.y && y < p.y + p.h) return i; } return -1; }
-// 妖物认路：和目标不在同一层时，先走到台阶口
-function waypoint(o, tx, ty) {
-  const lo = levelOf(o.x, o.y), lt = levelOf(tx, ty);
-  if (lo === lt) return null;
-  const q = PLATS[lo >= 0 ? lo : lt], cx = q.sx + q.sw / 2, top = q.y + q.h, bot = top + q.f;
-  if (Math.abs(o.x - cx) > 260 || Math.abs(o.y - top) > 260) return null;
-  const inGap = o.x > q.sx + 3 && o.x < q.sx + q.sw - 3 && o.y > top - 12 && o.y < bot + 12;
-  if (lo >= 0) return inGap ? [cx, bot + 12] : [cx, top - 6];
-  return inGap ? [cx, top - 12] : [cx, bot + 9];
+function pushOut(o, r) { solidPush(o, r); terrainMove(o, r); }
+// 妖物认路：和目标不在同一块地势上，先去台阶口。地势是一棵树（平地是根，高地上叠的那层是高地的孩子）
+function isAnc(a, b) { for (let x = b; ; x = REG[x].parent) { if (x === a) return true; if (x < 0) return false; } }
+function waypoint(o, rb) {
+  const ra = o.reg === undefined ? -1 : o.reg; if (rb === undefined) rb = -1;
+  if (ra === rb) return null;
+  let Q, goIn;
+  if (!isAnc(ra, rb)) { Q = REG[ra]; goIn = false; }
+  else { let c = rb; while (REG[c].parent !== ra) c = REG[c].parent; Q = REG[c]; goIn = true; }
+  const s = Q.st, inGap = o.x > s.x0 + 2 && o.x < s.x1 - 2 && o.y > s.top - 14 && o.y < s.bot + 14;
+  return [s.cx, inGap === goIn ? s.inY : s.outY];
 }
 const LAIR = { x: 0, y: 4968 };
 const ARENA = { x: 0, y: 7000, r: 176 };
@@ -64,7 +159,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const TAU = Math.PI * 2;
-buildPlats();
+buildTerrain();
 
 // ---------- 画布 ----------
 const screen = $('#screen'), sctx = screen.getContext('2d', { alpha: false });
@@ -177,12 +272,12 @@ function recompute() {
 function resetGame() {
   enemies.clear(); shots.clear(); ebullets.clear(); drops.clear(); parts.clear(); fx.clear(); nums.clear();
   puddles.length = 0; npcs.length = 0;
-  Object.assign(P, { x: -8, y: -18, px: -8, py: -18, hp: 100, maxHp: 100, inv: 0, fx: 0, fy: 1, face: 1, guardCd: 0, hidden: false, auto: null, alpha: 1, slowT: 0 });
+  Object.assign(P, { x: -8, y: -18, px: -8, py: -18, hp: 100, maxHp: 100, inv: 0, fx: 0, fy: 1, face: 1, guardCd: 0, hidden: false, auto: null, alpha: 1, slowT: 0, lv: undefined, onSt: -1, reg: -1 });
   Object.assign(G, {
     phase: 'roam', t: 0, level: 1, xp: 0, xpNext: xpNeed(1), kills: 0, lv: {}, evo: {}, wlist: [], boots: false, pending: 0, chests: [],
     spawnAcc: 0, eliteT: 50, eliteFlip: 0, formT: 35, formN: 0, propN: 0, hitstop: 0, shake: 0, hurtT: 0, hurtA: 0, streak: 0, streakT: 0, pickStep: 0, pickT: 0, flashT: 0,
     miasmaT: 0, gateMsgT: 0, fengSpawned: false, fengDead: false, feng: null, boss: null, gatherT: 0, cs: null, snapshot: null, stamp: 1,
-    maxDepth: 0, endT: 0, bossDeathT: 0, lairTriggered: false, died: false, herbs: [0, 0, 0], say: null, deepMark: 0, deepT: 0, capSayT: 0, umbHits: 0, miasSayT: 0, end: null,
+    maxDepth: 0, endT: 0, bossDeathT: 0, lairTriggered: false, died: false, herbs: [0, 0, 0], say: null, deepMark: 0, deepT: 0, capSayT: 0, umbHits: 0, miasSayT: 0, zjT: 0, end: null,
   });
   JIAO.segs.length = 0; JIAO.shed = null; JIAO.corpse = null;
   applyUpgrade('blink', true);
@@ -200,7 +295,7 @@ function spawnEnemy(type, x, y) {
     id: uid++, type, def: d, x, y, px: x, py: y, kx: 0, ky: 0, hp: d.hp * mul, maxHp: d.hp * mul, r: d.r, speed: d.speed * rand(.9, 1.1),
     dmg: d.dmg * (d.boss ? 1 : 1 + G.t / 900), mass: d.mass, flash: 0, slowT: 0, netT: 0, shieldCd: 0, flagCd: 0, face: 1, seed: Math.random() * 100,
     state: 'chase', st: rand(1, 2), ax: 0, ay: 0, ang: 0, cycle: 0, formT: 0, fv: null, fc: null, fsp: 0, kind: '', arena: false, shootT: rand(1.5, 3), owner: null, si: 0, stamp: 0, inv: false, umb: false, umbT: 3,
-    fuT: 4, phase2: false, molted: false, scale: 1, cast: 0, stoneT: 0, stoneCd: rand(3, 6), shotT: d.shot ? rand(d.shot.cd[0], d.shot.cd[1]) : 0,
+    fuT: 4, phase2: false, molted: false, lv: undefined, onSt: -1, reg: -1, stk: 0, detT: 0, detX: 0, detY: 0, chain: 0, chainOn: false, combo: 0, tx: 0, ty: 0, scale: 1, cast: 0, stoneT: 0, stoneCd: rand(3, 6), shotT: d.shot ? rand(d.shot.cd[0], d.shot.cd[1]) : 0,
   });
   return e;
 }
@@ -209,6 +304,7 @@ function spawnPoint() {
   for (let k = 0; k < 10; k++) {
     const a = Math.random() * TAU, x = P.x + Math.cos(a) * R * rand(.95, 1.1), y = P.y + Math.sin(a) * R * rand(.95, 1.1);
     if (Math.abs(x) > HALF + 40 || y < TOP_Y - 20 || y > BOTTOM_Y + 10) continue;
+    const ti = tIdx(x, y); if (ti >= 0 && TKIND[ti]) continue;
     tmp2[0] = x; tmp2[1] = y; return true;
   }
   return false;
@@ -230,9 +326,10 @@ function director(dt) {
   target = Math.min(target, TIER.enemies[tier]);
   G.spawnAcc += dt * (3 + t / 20);
   while (G.spawnAcc >= 1) { G.spawnAcc--; if (enemies.live.length - G.propN < target && spawnPoint()) spawnEnemy(pickType(), tmp2[0], tmp2[1]); }
-  if ((G.formT -= dt) <= 0) { G.formT = rand(26, 38); if (!(G.feng && !G.feng.dead)) formation(); }
+  if ((G.formT -= dt) <= 0) { G.formT = rand(26, 38) * [1, .85, .7][zone()] * (1 - Math.min(.25, G.t / 2400)); if (!(G.feng && !G.feng.dead)) formation(); }
   if ((G.eliteT -= dt) <= 0) { G.eliteT = rand(45, 60); if (spawnPoint()) spawnEnemy(ELITES[G.eliteFlip++ % ELITES.length], tmp2[0], tmp2[1]); }
   if (!G.fengSpawned && P.y > FENG_Y) spawnFeng();
+  if (G.level >= 39 && !(G.zjT > G.t)) { G.zjT = G.t + 30; say('（炼气已然圆满……该去找筑基丹的主药了。）', `玉髓芝、紫猴花、天灵果都在禁地最深处的石窟里，往南还有约 ${Math.max(0, Math.round((LAIR.y - P.y) / 10))} 丈`, 4); }
   for (const d of drops.live) if (d.kind === 'rare' && !d.guarded && Math.abs(d.y - P.y) < 150 && Math.abs(d.x - P.x) < 150) {
     d.guarded = true;
     const z = d.y < 1600 ? 0 : d.y < 3200 ? 1 : 2;
@@ -245,18 +342,20 @@ function formation() {
   const z = zone(), kinds = z === 0 ? ['ring', 'stream'] : ['ring', 'stream', 'pack'], k = kinds[G.formN++ % kinds.length];
   const room = TIER.enemies[tier] - (enemies.live.length - G.propN); if (room < 8) return;
   const type = FORM_TYPE[k][z], one = (x, y) => { const e = spawnEnemy(type, x, y); e.formT = k === 'ring' ? 10 : 8; return e; };
+  const late = 1 + Math.min(1, G.t / 600) * .5; // 越往后越多，十分钟时多一半
   if (k === 'ring') {
-    const n = Math.min(room, [26, 20, 16][z]), R = Math.hypot(VW, VH) / 2 + 6, cx = P.x, cy = P.y;
-    for (let i = 0; i < n; i++) { const a = i / n * TAU, e = one(cx + Math.cos(a) * R, Math.max(TOP_Y, cy + Math.sin(a) * R)); e.fc = [cx, cy]; e.fsp = 24; }
-    say('（被围住了……得趁它们没收拢冲出去。）', '', 2.6);
+    const n = Math.min(room, Math.round([24, 30, 38][z] * late)), R = Math.hypot(VW, VH) / 2 + 6, cx = P.x, cy = P.y;
+    for (let i = 0; i < n; i++) { const a = i / n * TAU, e = one(cx + Math.cos(a) * R, Math.max(TOP_Y, cy + Math.sin(a) * R)); e.fc = [cx, cy]; e.fsp = 24 + z * 4; }
   } else if (k === 'stream') {
-    const side = Math.random() < .5 ? -1 : 1, n = Math.min(room, z === 0 ? 24 : 18), x0 = P.x + side * (VW / 2 + 16);
-    for (let i = 0; i < n; i++) { const row = i % 3, e = one(x0 + side * ((i / 3) | 0) * 12, P.y - 40 + row * 40 + rand(-6, 6)); e.fv = [-side * (type === 'rat' ? 78 : 66), 0]; }
-    say(side < 0 ? '（兽潮从左边冲过来了，避开它们的路。）' : '（兽潮从右边冲过来了，避开它们的路。）', '', 2.6);
+    // 深处（或七分钟后）两边同时冲过来
+    const both = z === 2 || G.t > 420, n = Math.min(room, Math.round([24, 28, 36][z] * late)), sides = both ? [-1, 1] : [Math.random() < .5 ? -1 : 1];
+    for (const side of sides) {
+      const m = both ? n >> 1 : n, x0 = P.x + side * (VW / 2 + 16);
+      for (let i = 0; i < m; i++) { const row = i % 3, e = one(x0 + side * ((i / 3) | 0) * 12, P.y - 40 + row * 40 + rand(-6, 6)); e.fv = [-side * (type === 'rat' ? 78 : 66), 0]; }
+    }
   } else {
-    const n = Math.min(room, 9), y0 = P.y + VH / 2 + 14;
+    const n = Math.min(room, [9, 15, 18][z] + Math.round((late - 1) * 12)), y0 = P.y + VH / 2 + 14;
     for (let i = 0; i < n; i++) { const e = one(P.x + ((i % 3) - 1) * 18, y0 + ((i / 3) | 0) * 16); e.fv = [0, -40]; }
-    say('（推山兽群……从下面压上来了。）', '', 2.6);
   }
 }
 function spawnFeng() {
@@ -457,10 +556,12 @@ function updateEnemies(dt) {
       else if (e.fc) { const fx = e.fc[0] - e.x, fy = e.fc[1] - e.y, fd = Math.hypot(fx, fy) || 1; if (fd < 26) e.formT = 0; else { vx = fx / fd * e.fsp; vy = fy / fd * e.fsp; } }
       if (e.formT <= 0) e.fv = e.fc = null;
     }
-    if (G.phase === 'roam' && !e.def.boss && e.state !== 'dash' && !(e.formT > 0) && PLATS.length) {
-      const wp = waypoint(e, P.x, P.y);
+    if (G.phase === 'roam' && !e.def.boss && e.state !== 'dash' && !(e.formT > 0) && REG.length) {
+      const wp = waypoint(e, P.reg);
       if (wp) { const wx = wp[0] - e.x, wy = wp[1] - e.y, wd = Math.hypot(wx, wy) || 1; vx = wx / wd * sp; vy = wy / wd * sp; }
     }
+    // 被崖壁、大树挡住走不动：往旁边绕一会儿（横着走的绕上下，竖着走的往路中间绕）
+    if (e.detT > 0) { e.detT -= dt; vx = vx * .3 + e.detX * sp; vy = vy * .3 + e.detY * sp; }
     if (e.cast > 0) e.cast -= dt;
     const sh = e.def.shot;
     if (sh && G.phase === 'roam' && (e.shotT -= dt) <= 0) {
@@ -474,17 +575,38 @@ function updateEnemies(dt) {
     e.x += (vx + e.kx) * dt; e.y += (vy + e.ky) * dt;
     e.kx *= .84; e.ky *= .84;
     if (Math.abs(vx) > 1) e.face = vx < 0 ? -1 : 1;
-    if (G.phase === 'roam') { if (e.y < TOP_Y - 20) e.y = TOP_Y - 20; if (!e.def.boss) pushOut(e, e.r); }
+    if (G.phase === 'roam') {
+      if (e.y < TOP_Y - 20) e.y = TOP_Y - 20;
+      if (!e.def.boss) {
+        pushOut(e, e.r);
+        const want = Math.hypot(vx, vy) * dt, got = Math.hypot(e.x - e.px, e.y - e.py);
+        if (want > .3 && got < want * .35) {
+          if ((e.stk += dt) > .15) { e.stk = 0; e.detT = .55; pickDetour(e, vx, vy); }
+        } else e.stk = 0;
+      }
+    }
     if (d < e.r + P.hr && e.def.ai !== 'jiao') hurtPlayer(e.dmg, e.x, e.y);
   }
 }
 const SWEEP_R = 30;
+// 绕路方向：两侧、斜后方、正后方里挑一个前面两格都能站的，越朝路中间（离中线近时朝韩立）越好，侧绕优先于后退
+function pickDetour(e, vx, vy) {
+  const l = Math.hypot(vx, vy) || 1, ux = vx / l, uy = vy / l;
+  let pvx, pvy; if (Math.abs(e.x) > 60) { pvx = -Math.sign(e.x); pvy = 0; } else { const dx = P.x - e.x, dy = P.y - e.y, d = Math.hypot(dx, dy) || 1; pvx = dx / d; pvy = dy / d; }
+  const free = (dx, dy) => { const a = e.r + 6; return tOk(e, tIdx(e.x + dx * a, e.y + dy * a)) && tOk(e, tIdx(e.x + dx * (a + TC), e.y + dy * (a + TC))); };
+  let bx = -ux, by = -uy, bs = -1e9;
+  for (const [cx, cy, bonus] of [[-uy, ux, .6], [uy, -ux, .6], [-uy - ux, ux - uy, .3], [uy - ux, -ux - uy, .3], [-ux, -uy, 0]]) {
+    const m = Math.hypot(cx, cy) || 1, dx = cx / m, dy = cy / m; if (!free(dx, dy)) continue;
+    const sc = dx * pvx + dy * pvy + bonus; if (sc > bs) { bs = sc; bx = dx; by = dy; }
+  }
+  e.detX = bx; e.detY = by;
+}
 // 敌方弹的发光色和拖尾色
 const EB_GLOW = { orb: '160,120,255', fu: '255,200,80', wfire: '255,120,40', ice: '120,210,255', needle: '120,230,120', fknife: '220,230,255', venom: '170,80,220', fog: '120,200,80' };
 const TRAIL = { orb: '#b8a0ff', fu: '#ffd860', wfire: '#ff9040', ice: '#c8f0ff' };
 function enemyShot(kind, x, y, a, sp, dmg, r) {
   const b = ebullets.get();
-  Object.assign(b, { kind, x, y, px: x, py: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 5, dmg, r, tx: 0, ty: 0, t: 0, dur: 0, slow: 0 });
+  Object.assign(b, { kind, x, y, px: x, py: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 5, dmg, r, tx: 0, ty: 0, t: 0, dur: 0, slow: 0, arc: 14, boom: 0 });
   return b;
 }
 const bv = [0, 0];
@@ -530,6 +652,14 @@ function updateJiaoChain() {
   for (const p of enemies.live) if (p.owner === e) { p.x = S[p.si].x; p.y = S[p.si].y; }
   if (JIAO.shed) { JIAO.shed.t -= STEP; if (JIAO.shed.t <= 0) JIAO.shed = null; }
 }
+const P2_MOVES = ['chain', 'combo', 'rain', 'spit', 'chain', 'slam', 'combo', 'rain'];
+const COMBO = [{ w: .4, r: 40, dmg: 16 }, { w: 1.3, r: 72, dmg: 24, slow: true }, { w: .32, r: 40, dmg: 16 }];
+function comboNext(e) {
+  const c = COMBO[e.combo], lead = c.slow ? 0 : 12, tx = P.x + (P.x - P.px) * lead, ty = P.y + (P.y - P.py) * lead;
+  const ox = tx - ARENA.x, oy = ty - ARENA.y, od = Math.hypot(ox, oy), m = ARENA.r - 20;
+  e.state = 'combo'; e.st = c.w; e.tx = od > m ? ARENA.x + ox / od * m : tx; e.ty = od > m ? ARENA.y + oy / od * m : ty;
+  Sound.telegraph();
+}
 function jiaoAI(e, dt, dx, dy, d, sp) {
   bv[0] = bv[1] = 0;
   e.st -= dt;
@@ -552,9 +682,11 @@ function jiaoAI(e, dt, dx, dy, d, sp) {
       bv[0] = Math.cos(e.ang) * spd; bv[1] = Math.sin(e.ang) * spd;
       touch(1);
       if (e.st <= 0) {
-        const pick = ['slam', 'dash', 'spit'][e.cycle++ % 3];
+        const pick = e.phase2 ? P2_MOVES[e.cycle++ % P2_MOVES.length] : ['slam', 'dash', 'spit'][e.cycle++ % 3];
         if (pick === 'slam') { e.state = 'slam'; e.st = .9 * k; }
-        else if (pick === 'dash') { e.state = 'aim'; e.st = .8 * k; e.ax = dx / d; e.ay = dy / d; }
+        else if (pick === 'dash' || pick === 'chain') { e.state = 'aim'; e.st = .8 * k; e.ax = dx / d; e.ay = dy / d; e.chainOn = pick === 'chain'; e.chain = e.chainOn ? 2 : 0; }
+        else if (pick === 'combo') { e.combo = 0; comboNext(e); }
+        else if (pick === 'rain') { e.state = 'rear'; e.st = .75; }
         else { e.state = 'spit'; e.st = .65 * k; e.ax = Math.atan2(dy, dx); }
         Sound.telegraph();
       }
@@ -569,14 +701,46 @@ function jiaoAI(e, dt, dx, dy, d, sp) {
     case 'aim':
       if (e.st > .4 * k) { e.ax = e.ax * .9 + dx / d * .1; e.ay = e.ay * .9 + dy / d * .1; }
       steer(e.ax, e.ay, 10);
-      if (e.st <= 0) { const l = Math.hypot(e.ax, e.ay) || 1; e.ax /= l; e.ay /= l; e.state = 'dash'; e.st = .6; Sound.roar(); }
+      if (e.st <= 0) { const l = Math.hypot(e.ax, e.ay) || 1; e.ax /= l; e.ay /= l; e.state = 'dash'; e.st = e.chainOn ? .5 : .6; Sound.roar(); }
       break;
     case 'dash': {
-      bv[0] = e.ax * 230; bv[1] = e.ay * 230; touch(1.1);
+      // 连冲：一共三下，中间只停一眨眼重新瞄准，最后一下最快
+      const v = e.chainOn ? (e.chain ? 260 : 320) : 230;
+      bv[0] = e.ax * v; bv[1] = e.ay * v; touch(1.1);
       const ox = e.x - ARENA.x, oy = e.y - ARENA.y;
-      if (e.st <= 0 || Math.hypot(ox, oy) > ARENA.r - 14) { e.state = 'rest'; e.st = .9; G.shake = Math.max(G.shake, 3); }
+      if (e.st <= 0 || (Math.hypot(ox, oy) > ARENA.r - 14 && ox * e.ax + oy * e.ay > 0)) {
+        G.shake = Math.max(G.shake, 3);
+        if (e.chain > 0) { e.chain--; e.state = 'aim'; e.st = .36; e.ax = dx / d; e.ay = dy / d; Sound.telegraph(); }
+        else { e.state = 'rest'; e.st = e.chainOn ? 1.2 : .9; e.chainOn = false; }
+      }
       break;
     }
+    case 'combo': {
+      // 快慢击：快、慢（蓄满了还压着不砸）、快，三下砸在韩立脚下
+      const c = COMBO[e.combo], tx = e.tx - e.x, ty = e.ty - e.y, td = Math.hypot(tx, ty) || 1;
+      steer(tx, ty, 8);
+      if (td > 26) { const v = Math.min(240, (td - 20) / Math.max(.12, e.st)); bv[0] = tx / td * v; bv[1] = ty / td * v; }
+      if (e.st <= 0) {
+        if (Math.hypot(P.x - e.tx, P.y - e.ty) < c.r + P.hr) hurtPlayer(c.dmg, e.tx, e.ty);
+        ringFx(e.tx, e.ty, c.r, c.slow ? '#ffb0a0' : '#e8d8c0', .35); animFx('fx_dust', e.tx, e.ty, .45, c.r / 30);
+        G.shake = Math.max(G.shake, c.slow ? 7 : 4); G.hitstop = Math.max(G.hitstop, .05); Sound.slam();
+        if (++e.combo < COMBO.length) comboNext(e); else { e.state = 'rest'; e.st = 1.1; }
+      }
+      break;
+    }
+    case 'rear':
+      // 毒雨：昂头蓄力，往韩立四周泼十团毒液，落点先亮紫圈
+      if (e.st <= 0) {
+        for (let n = 0; n < 10; n++) {
+          const a = Math.random() * TAU, rr = n ? rand(16, 72) : 0;
+          let tx = P.x + Math.cos(a) * rr, ty = P.y + Math.sin(a) * rr; const ox = tx - ARENA.x, oy = ty - ARENA.y, od = Math.hypot(ox, oy), m = ARENA.r - 16;
+          if (od > m) { tx = ARENA.x + ox / od * m; ty = ARENA.y + oy / od * m; }
+          const b = enemyShot('venom', e.x, e.y, 0, 0, 0, 3);
+          Object.assign(b, { sx: e.x, sy: e.y, tx, ty, t: 0, dur: .8 + n * .06 + rand(0, .15), life: 3, arc: 46, boom: 14 });
+        }
+        Sound.spit(); e.state = 'rest'; e.st = 1.2;
+      }
+      break;
     case 'spit':
       if (e.st <= 0) {
         const cones = e.phase2 ? [-.35, .35] : [0];
@@ -696,7 +860,7 @@ function spawnProps() {
   for (let y = 170; y < BOTTOM_Y - 140; y += 120) {
     if (GATES.some(gt => Math.abs(y - gt.y) < 60) || Math.random() < .2) continue;
     const x = rand(-HALF + 50, HALF - 50), yy = y + rand(-30, 30), kind = yy < 1600 ? 'lantern' : yy < 3200 ? 'jar' : 'crystal';
-    if (inPlat(x, yy, 10) || solidNear(x, yy, 12) || enemies.live.some(e => e.def.prop && Math.hypot(e.x - x, e.y - yy) < 80)) continue;
+    if (terrBusy(x, yy, 14) || solidNear(x, yy, 12) || enemies.live.some(e => e.def.prop && Math.hypot(e.x - x, e.y - yy) < 80)) continue;
     addProp(kind, x, yy);
   }
 }
@@ -768,7 +932,10 @@ function dropGem(x, y, v) {
   }
   const d = drops.get(); Object.assign(d, { kind: 'gem', x, y, px: x, py: y, v, pull: false, sp: 0, age: 0 });
 }
-function dropItem(kind, x, y) { const d = drops.get(); Object.assign(d, { kind, x, y, px: x, py: y, v: 0, pull: false, sp: 0 }); return d; }
+function dropItem(kind, x, y) {
+  const ti = G.phase === 'roam' ? tIdx(x, y) : -1;
+  if (ti >= 0 && TKIND[ti] === 1) { const o = { x, y, lv: 0 }; settle(o); x = o.x; y = o.y; }
+  const d = drops.get(); Object.assign(d, { kind, x, y, px: x, py: y, v: 0, pull: false, sp: 0 }); return d; }
 
 // ---------- 武器 ----------
 function densest(range) {
@@ -862,7 +1029,7 @@ function updateWeapons(dt) {
         if ((w.t -= dt) > 0) break;
         const c = densest(120); if (!c) { w.t = .3; break; }
         const r = evo ? 80 : s.r[i], dmg = evo ? s.dmg[i] * 2 : s.dmg[i];
-        addFx('brick', c.x, c.y, { r, dmg, life: .45, max: .45, evo });
+        addFx('brick', c.x, c.y, { r, dmg, life: .45, max: .45, evo, done: false });
         Sound.brickPre();
         w.t = (evo ? 6.5 : s.cd[i]) * cd;
         break;
@@ -1120,7 +1287,8 @@ function updateEBullets(dt) {
     if ((b.life -= dt) <= 0) { b.dead = true; continue; }
     if (b.kind === 'venom' || b.kind === 'fog') {
       b.t += dt; const f = Math.min(1, b.t / b.dur);
-      b.x = lerp(b.sx, b.tx, f); b.y = lerp(b.sy, b.ty, f) - Math.sin(f * Math.PI) * 14;
+      b.x = lerp(b.sx, b.tx, f); b.y = lerp(b.sy, b.ty, f) - Math.sin(f * Math.PI) * b.arc;
+      if (f >= 1 && b.boom) { if (Math.hypot(P.x - b.tx, P.y - b.ty) < 12 + P.hr) hurtPlayer(b.boom, b.tx, b.ty); burst(b.tx, b.ty, '#b070e0', 6, 50); }
       if (f >= 1) { puddles.push(b.kind === 'fog' ? { x: b.tx, y: b.ty, r: 15, life: 3.5, tick: .3, dmg: 4, fog: true } : { x: b.tx, y: b.ty, r: 11, life: 4.5, tick: 0, dmg: 6 }); b.dead = true; }
       continue;
     }
@@ -1201,7 +1369,7 @@ function updateNpcs(dt) {
     }
     if (n.ally && G.phase === 'boss' && G.boss) {
       n.face = G.boss.x < n.x ? -1 : 1;
-      if ((n.ringT -= dt) <= 0) { n.ringT = 1.3; n.cast = .35; newShot('ring', n.x, n.y, 0, 0, { state: 'out', life: 3, dmg: 55, from: n, cls: 'ranged' }); Sound.ring(); }
+      if ((n.ringT -= dt) <= 0) { n.ringT = .7; n.cast = .35; newShot('ring', n.x, n.y, 0, 0, { state: 'out', life: 3, dmg: 55, from: n, cls: 'ranged' }); Sound.ring(); }
       // 绕场慢走，离墨蛟远一点
       const a = Math.atan2(n.y - ARENA.y, n.x - ARENA.x) + dt * .25;
       n.tx = ARENA.x + Math.cos(a) * (ARENA.r - 24); n.ty = ARENA.y + Math.sin(a) * (ARENA.r - 24);
@@ -1342,6 +1510,21 @@ function openLevelUp() {
     box.append(b);
   });
   show('levelup');
+  evoOffer(offered);
+}
+// 这次给的功法里有能凑成超武的：韩立在选的时候就点一句
+function evoOffer(list) {
+  for (const id of list) {
+    if (PASSIVES[id] && !G.lv[id]) {
+      const w = G.wlist.find(x => WEAPONS[x.id].pair === id && !G.evo[x.id]);
+      if (w) { const W_ = WEAPONS[w.id]; say(`${PASSIVES[id].name}……正好能配我的${W_.name}。`, `${W_.name}练满后再开储物袋或服珍稀药草，可成「${W_.evo}」`); return; }
+    }
+    if (WEAPONS[id] && !G.evo[id] && G.lv[WEAPONS[id].pair]) {
+      const W_ = WEAPONS[id], lv = G.lv[id] || 0;
+      if (!lv) { say(`${W_.name}，和我的${PASSIVES[W_.pair].name}正好相配。`, `练满后可成「${W_.evo}」`); return; }
+      if (lv === 4) { say(`${W_.name}再进一步就圆满了。`, `圆满后开储物袋或服珍稀药草，即成「${W_.evo}」`); return; }
+    }
+  }
 }
 function choose(k) {
   if (G.mode !== 'levelup' || performance.now() - openedAt < 300 || !offered[k]) return;
@@ -1806,7 +1989,7 @@ function decoAt(ix, iy) {
   if (!NS.pine_old) return null;
   let d = null;
   const C = 80, x = ix * C + 10 + hash(ix, iy, 3) * (C - 20), y = iy * C + 10 + hash(ix, iy, 4) * (C - 20);
-  if (!(iy < 1 || hash(ix, iy, 1) > .5 || Math.abs(x) > HALF + 60 || y > BOTTOM_Y - 10 || inPlat(x, y, 6) || (Math.abs(x - LAIR.x) < 50 && y > LAIR.y - 60) || GATES.some(gt => Math.abs(y - gt.y) < 24) || HERB_SPOTS.some(([hx, hy]) => Math.hypot(hx - x, hy - y) < 26))) {
+  if (!(iy < 1 || hash(ix, iy, 1) > .5 || Math.abs(x) > HALF + 60 || y > BOTTOM_Y - 10 || terrBusy(x, y, 10) || (Math.abs(x - LAIR.x) < 50 && y > LAIR.y - 60) || GATES.some(gt => Math.abs(y - gt.y) < 24) || HERB_SPOTS.some(([hx, hy]) => Math.hypot(hx - x, hy - y) < 26))) {
     const z = y < 1600 ? 0 : y < 3200 ? 1 : 2, list = DECO_NS[z]; let k = list[(hash(ix, iy, 2) * list.length) | 0];
     if (DECO_TALL.has(k) && NS[BIG_NS[z]] && hash(ix, iy, 7) < .4) k = BIG_NS[z];
     if (ROCKISH.has(k) && NS[ROCK_BIG[z]] && hash(ix, iy, 8) < .4) k = ROCK_BIG[z];
@@ -1856,7 +2039,7 @@ function drawWorld() {
     else { spr('dragon', 0, DRAGON_Y - 28 + bob); spr('li', 4, DRAGON_Y - 44 + bob, false); }
   }
   drawGroundDetail(x0, y0, x1, y1);
-  drawPlats(y0, y1);
+  drawTerrain(y0, y1);
   drawSides(y0, y1);
   // 装饰
   const C = 80;
@@ -1864,7 +2047,7 @@ function drawWorld() {
     if (NS.pine_old) { const d = decoAt(ix, iy); if (d) drawNS(d.k, 0, d.x, d.y, d.flip); continue; }
     if (iy < 1 || hash(ix, iy, 1) > .5) continue;
     const x = ix * C + 10 + hash(ix, iy, 3) * (C - 20), y = iy * C + 10 + hash(ix, iy, 4) * (C - 20);
-    if (Math.abs(x) > HALF + 60 || y > BOTTOM_Y - 10 || inPlat(x, y, 6) || (Math.abs(x - LAIR.x) < 50 && y > LAIR.y - 60) || GATES.some(gt => Math.abs(y - gt.y) < 24)) continue;
+    if (Math.abs(x) > HALF + 60 || y > BOTTOM_Y - 10 || terrBusy(x, y, 10) || (Math.abs(x - LAIR.x) < 50 && y > LAIR.y - 60) || GATES.some(gt => Math.abs(y - gt.y) < 24)) continue;
     const k = DECO[(hash(ix, iy, 2) * DECO.length) | 0];
     if (k === 'tree' && Math.abs(x) < HALF - 10 && hash(ix, iy, 6) < .5) continue;
     spr(k, x, y, hash(ix, iy, 5) < .5);
@@ -1940,44 +2123,109 @@ function drawSides(y0, y1) {
     for (const side of [-1, 1]) {
       if (hash(iy, side + 2, 41) > .8) continue;
       const x = side * (edgeX(y, side) - 18 + hash(iy, side + 2, 42) * 34);
-      if (inPlat(x, y, 4)) continue;
+      if (terrBusy(x, y, 6)) continue;
       const big = NS[BIG_NS[z]] && hash(iy, side + 2, 43) < .35, k = big ? BIG_NS[z] : SIDE_NS[z][(hash(iy, side + 2, 44) * 4) | 0];
       if (NS[k]) drawNS(k, 0, x, y, side > 0);
     }
   }
 }
-// ---- 台地：顶面是提亮的同区地砖，南面崖壁、东南投影；图集有 plateau_<区域> 就整块用图 ----
-function drawPlats(y0, y1) {
-  for (const p of PLATS) {
-    if (p.y + p.h + p.f + 12 < y0 || p.y - 40 > y1) continue;
-    const z = p.y < 1600 ? 0 : p.y < 3200 ? 1 : 2, H2 = p.h + p.f, ns = NS['plateau_' + ['forest', 'marsh', 'rock'][z]];
-    g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(p.x + 5, p.y + H2, p.w, 6); g.fillRect(p.x + p.w, p.y + 7, 5, H2 - 1);
-    if (ns) { g.drawImage(ns.c, 0, 0, ns.w, ns.h, p.x, p.y, p.w, H2); drawStairs(p); continue; }
-    const t = NS[['tile_forest', 'tile_marsh', 'tile_rock'][z]];
-    g.save(); g.beginPath(); g.rect(p.x, p.y, p.w, p.h); g.clip();
-    if (t) { const tw = t.w / S; for (let yy = p.y; yy < p.y + p.h; yy += tw) for (let xx = p.x; xx < p.x + p.w; xx += tw) g.drawImage(t.c, xx, yy, tw, tw); }
-    g.fillStyle = 'rgba(255,240,210,.1)'; g.fillRect(p.x, p.y, p.w, p.h);
-    for (let i = 0; i < 6; i++) groundDetail(DECAL[z][i % 5], Math.round(p.x + 8 + hash(i, p.y, 51) * (p.w - 16)), Math.round(p.y + 6 + hash(i, p.y, 52) * (p.h - 12)), z, hash(i, p.y, 53));
-    g.restore();
-    g.fillStyle = 'rgba(255,240,200,.4)'; g.fillRect(p.x, p.y, p.w, 1);
-    g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(p.x, p.y, 1, p.h); g.fillRect(p.x + p.w - 1, p.y, 1, p.h);
-    const ce = NS.cliff_edge;
-    if (ce) { const tw = ce.w / S; for (let x = p.x; x < p.x + p.w; x += tw) { const w = Math.min(tw, p.x + p.w - x); g.drawImage(ce.c, 0, Math.round(ce.h * .25), Math.max(1, Math.round(w * S)), Math.round(ce.h * .6), x, p.y + p.h, w, p.f); } }
-    else { g.fillStyle = '#3a2e30'; g.fillRect(p.x, p.y + p.h, p.w, p.f); }
-    g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(p.x, p.y + p.h, p.w, 1);
-    drawStairs(p);
-    // 台上立一两样东西，看得出是高处
-    const list = SIDE_NS[z];
-    for (let i = 0; i < 2; i++) { const k = list[(hash(i, p.y, 54) * 4) | 0], x = p.x + 16 + hash(i, p.y, 55) * (p.w - 32), y = p.y + p.h * (.45 + i * .3); if (NS[k] && hash(i, p.y, 56) < .8) drawNS(k, 0, x, y, i % 2 === 1); }
+// ---- 地势：高地顶面提亮、洼地压暗；崖壁用 cliff_edge 贴图按区域染色，顶上一圈垂下来的草沿，崖脚投影；高低交界描明暗线 ----
+// 每块地势按当前缩放画一次存成图，每帧只贴图；离镜头远的图丢掉省内存
+const LIP_COL = ['#4a6a2c', '#56693a', '#6a6252'], LIP_HI = ['#8aaa52', '#96a866', '#aaa08c'], FACE_TINT = ['#d4bc9c', '#bcc8ac', '#dcd4dc'];
+const lipStrip = [], faceTex = {};
+function lipFor(z) {
+  if (lipStrip[z]) return lipStrip[z];
+  const c = document.createElement('canvas'); c.width = 64; c.height = 6; const q = c.getContext('2d');
+  for (let x = 0; x < 64; x++) {
+    const h = 1 + ((hash(x, z, 91) * 3) | 0) + (hash(x >> 2, z, 92) < .3 ? 2 : 0);
+    q.fillStyle = LIP_COL[z]; q.fillRect(x, 0, 1, h);
+    q.fillStyle = 'rgba(0,0,0,.3)'; q.fillRect(x, h, 1, 1);
   }
+  return (lipStrip[z] = c);
 }
-function drawStairs(p) {
-  const top = p.y + p.h, ns = NS.plateau_stairs;
-  if (ns) { g.drawImage(ns.c, 0, 0, ns.w, ns.h, p.sx, top - 4, p.sw, p.f + 8); return; }
-  // 程序画：4 级石阶，两侧短石栏
-  g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(p.sx - 1, top - 3, p.sw + 2, p.f + 6);
-  for (let i = 0; i < 4; i++) { const y = top - 2 + i * (p.f + 4) / 4; g.fillStyle = i % 2 ? '#8a8078' : '#a49a90'; g.fillRect(p.sx, Math.round(y), p.sw, Math.ceil((p.f + 4) / 4)); g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(p.sx, Math.round(y) + Math.ceil((p.f + 4) / 4) - 1, p.sw, 1); }
-  g.fillStyle = '#5a524c'; g.fillRect(p.sx - 2, top - 4, 2, p.f + 8); g.fillRect(p.sx + p.sw, top - 4, 2, p.f + 8);
+// 崖壁贴图按区域染好色（洼地的再压暗一档），透明的地方保持透明
+function faceFor(z, pit) {
+  const key = z + (pit ? 'p' : ''), ce = NS.cliff_edge; if (faceTex[key]) return faceTex[key];
+  const c = document.createElement('canvas'); c.width = ce.w; c.height = ce.h; const q = c.getContext('2d');
+  q.drawImage(ce.c, 0, 0); q.globalCompositeOperation = 'multiply'; q.fillStyle = FACE_TINT[z]; q.fillRect(0, 0, ce.w, ce.h);
+  if (pit) { q.globalCompositeOperation = 'source-over'; q.fillStyle = 'rgba(0,0,0,.2)'; q.fillRect(0, 0, ce.w, ce.h); }
+  q.globalCompositeOperation = 'destination-in'; q.drawImage(ce.c, 0, 0);
+  return (faceTex[key] = c);
+}
+// 按世界 x 对齐取一段横向循环的贴图（崖壁、草沿），1:1 画到画布像素上，相邻列接得上
+function stripAt(c, img, wx, px, py, pw, ph, sh) {
+  const iw = img.width; let sx = ((Math.round(wx * S) % iw) + iw) % iw, x = px, left = pw;
+  while (left > 0) { const w = Math.min(left, iw - sx); c.drawImage(img, sx, 0, w, sh, x, py, w, ph); x += w; left -= w; sx = 0; }
+}
+function paintRegion(c, Q, Xp, Yp) {
+  const z = Q.y0 < 1600 ? 0 : Q.y0 < 3200 ? 1 : 2, faces = [], ce = NS.cliff_edge, tex = ce && faceFor(z, Q.pit);
+  // 顶面（洼地是底面）
+  c.fillStyle = Q.pit ? 'rgba(20,4,18,.36)' : 'rgba(255,236,196,.15)';
+  for (const k of Q.cols) {
+    const a = Q.pit ? k.ra + TFC : k.ra, b = Q.pit ? k.rb + 1 : k.rb - TFC + 1, wx = TGX + k.c * TC;
+    c.fillRect(Xp(wx), Yp(a * TC), Xp(wx + TC) - Xp(wx), Yp(b * TC) - Yp(a * TC));
+  }
+  // 交界的明暗线
+  for (const e of Q.edges) {
+    if (e.vert) { const px = Xp(e.x), a = Yp(e.y), h = Yp(e.y + TC) - a; c.fillStyle = 'rgba(0,0,0,.36)'; c.fillRect(e.hi > 0 ? px - 3 : px, a, 3, h); c.fillStyle = 'rgba(255,240,205,.45)'; c.fillRect(e.hi > 0 ? px : px - 1, a, 1, h); }
+    else { const py = Yp(e.y), a = Xp(e.x), w = Xp(e.x + TC) - a; c.fillStyle = 'rgba(0,0,0,.36)'; c.fillRect(a, e.hi > 0 ? py - 3 : py, w, 3); c.fillStyle = 'rgba(255,240,205,.45)'; c.fillRect(a, e.hi > 0 ? py : py - 1, w, 1); }
+  }
+  // 崖壁
+  for (const k of Q.cols) {
+    if (k.st) continue;
+    const f0 = Q.pit ? k.ra : k.rb - TFC + 1, wx = TGX + k.c * TC, px = Xp(wx), pw = Xp(wx + TC) - px, py = Yp(f0 * TC), ph = Yp((f0 + TFC) * TC) - py;
+    if (tex) stripAt(c, tex, wx, px, py, pw, ph, Math.min(tex.height, ph));
+    else { c.fillStyle = Q.pit ? '#3a302e' : '#4a3e3c'; c.fillRect(px, py, pw, ph); c.fillStyle = 'rgba(0,0,0,.25)'; for (let y = py + 5; y < py + ph; y += 7) c.fillRect(px, y, pw, 1); }
+    faces.push(px, py, pw, ph, wx);
+    // 左右两侧不再是崖壁的地方：压一道暗边，看得出是转角
+    const mid = f0 + 1;
+    for (const dc of [-1, 1]) { const c2 = k.c + dc, j = mid * TCOLS + c2; if (c2 < 0 || c2 >= TCOLS || TKIND[j] === 0 || TREG[j] !== Q.id) { c.fillStyle = 'rgba(0,0,0,.4)'; c.fillRect(dc < 0 ? px : px + pw - 1, py, 1, ph); } }
+  }
+  const lip = lipFor(z);
+  for (let i = 0; i < faces.length; i += 5) {
+    const px = faces[i], py = faces[i + 1], pw = faces[i + 2], ph = faces[i + 3];
+    stripAt(c, lip, faces[i + 4], px, py, pw, 6, 6);
+    c.fillStyle = LIP_HI[z]; c.fillRect(px, py - 1, pw, 1);
+    // 崖脚的投影
+    c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(px, py + ph, pw, 3); c.fillStyle = 'rgba(0,0,0,.13)'; c.fillRect(px, py + ph + 3, pw, 4);
+  }
+  drawStairsPx(c, Q.st, Xp, Yp);
+}
+function regionCanvas(Q) {
+  if (Q.cv && Q.cvS === S && Q.cvCe === !!NS.cliff_edge) return Q.cv;
+  let cmin = 1e9, cmax = -1e9; for (const k of Q.cols) { cmin = Math.min(cmin, k.c); cmax = Math.max(cmax, k.c); }
+  const bx0 = TGX + cmin * TC - 4, bx1 = TGX + (cmax + 1) * TC + 4, by0 = Q.y0 - 6, by1 = Q.y1 + 12;
+  const ox0 = Math.round(bx0 * S), oy0 = Math.round(by0 * S), cv = document.createElement('canvas');
+  cv.width = Math.round(bx1 * S) - ox0 + 2; cv.height = Math.round(by1 * S) - oy0 + 2;
+  const c = cv.getContext('2d'); c.imageSmoothingEnabled = false;
+  paintRegion(c, Q, x => Math.round(x * S) - ox0, y => Math.round(y * S) - oy0);
+  Object.assign(Q, { cv, cvS: S, cvCe: !!NS.cliff_edge, ox0, oy0 });
+  return cv;
+}
+function drawTerrain(y0, y1) {
+  if (!REG.length) return;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  for (const Q of REG) {
+    if (Q.y1 + 30 < y0 || Q.y0 - 40 > y1) { if (Q.cv && (Q.y1 < y0 - 1400 || Q.y0 > y1 + 1400)) Q.cv = null; continue; }
+    g.drawImage(regionCanvas(Q), ox + Q.ox0, oy + Q.oy0);
+  }
+  worldT();
+}
+function drawStairsPx(c, s, Xp, Yp) {
+  const x0 = Xp(s.x0), x1 = Xp(s.x1), y0 = Yp(s.top), y1 = Yp(s.bot), w = x1 - x0, h = y1 - y0, ns = NS.plateau_stairs;
+  if (ns) { c.drawImage(ns.c, 0, 0, ns.w, ns.h, x0, y0 - 2, w, h + 4); return; }
+  // 程序画：五级石阶，越往下越暗，两侧短石栏
+  c.fillStyle = '#2a2224'; c.fillRect(x0, y0, w, h);
+  const n = 5, sh = h / n, tread = ['#b0a89a', '#a39b8e', '#968e84', '#8a8279', '#7e7770'];
+  for (let i = 0; i < n; i++) {
+    const yy = Math.round(y0 + i * sh), th = Math.max(2, Math.round(sh * .62)), rh = Math.max(1, Math.round(sh) - th);
+    c.fillStyle = tread[i]; c.fillRect(x0 + 2, yy, w - 4, th);
+    c.fillStyle = 'rgba(255,250,235,.35)'; c.fillRect(x0 + 2, yy, w - 4, 1);
+    c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(x0 + 2, yy + th, w - 4, rh);
+  }
+  c.fillStyle = '#5a504c'; c.fillRect(x0, y0 - 2, 2, h + 3); c.fillRect(x1 - 2, y0 - 2, 2, h + 3);
+  c.fillStyle = '#9a9088'; c.fillRect(x0, y0 - 2, 2, 1); c.fillRect(x1 - 2, y0 - 2, 2, 1);
+  c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(x0, y1, w, 3);
 }
 function cliffY(x) { return BOTTOM_Y + 24 + Math.round(Math.sin(x * .05) * 5 + Math.sin(x * .13 + 1) * 3 + hash(Math.floor(x / 6), 9, 7) * 3); }
 function drawCliff(x0, x1, y1) {
@@ -2136,11 +2384,6 @@ function drawHome() {
   g.fillStyle = 'rgba(120,160,255,.05)'; g.fillRect(0, gy - 26, LW, 26);
   g.globalCompositeOperation = 'source-over';
   layer(LH * .58, 4.2, '#1d090e', t * 4);
-  // 李化元骑龙
-  const dr = NS.li_dragon;
-  // 横屏时中间一列是标题和按钮，龙放到左上角的空处，别压字
-  const wide = LW > LH;
-  if (dr) g.drawImage(dr.c, (Math.floor(t / .45) % 2) * dr.w, 0, dr.w, dr.h, Math.round(wide ? Math.max(2, LW * .22 - dr.w) + Math.sin(t * .35) * 6 : LW / 2 - dr.w / 2 + Math.sin(t * .35) * 18), Math.round(LH * (wide ? .1 : .25) + Math.sin(t * 1.1) * 3), dr.w, dr.h);
   // 近处崖顶 + 韩立（2 倍）
   const cy = Math.round(LH * .62);
   g.fillStyle = '#0d0507'; for (let x = 0; x < LW; x += 2) { const h = x < LW * .42 ? 10 + Math.sin(x * .09) * 3 : -6 + Math.sin(x * .05) * 4 + (x - LW * .42) * .05; g.fillRect(x, Math.round(cy - h), 2, LH); }
@@ -2184,7 +2427,12 @@ function render(alpha) {
   const b = G.boss;
   if (b && !b.dead) {
     if (b.state === 'slam') { const k = 1 - b.st / .9; discPx(b.x, b.y, 64, `rgba(200,40,40,${.12 + k * .2})`); ringPx(b.x, b.y, 64, '#ff5040'); ringPx(b.x, b.y, Math.max(1, 64 * k), '#ffb0a0'); }
-    if (b.state === 'aim') rotRect(b.x, b.y, Math.atan2(b.ay, b.ax), 200, 12, 'rgba(220,40,40,.35)');
+    if (b.state === 'aim') rotRect(b.x, b.y, Math.atan2(b.ay, b.ax), 200, 12, b.chainOn ? 'rgba(255,60,40,.45)' : 'rgba(220,40,40,.35)');
+    if (b.state === 'combo') {
+      const c = COMBO[b.combo], k = 1 - Math.max(0, b.st) / c.w, f = c.slow ? Math.min(1, k / .55) : k;
+      discPx(b.tx, b.ty, c.r, `rgba(200,40,40,${.12 + f * .22})`); ringPx(b.tx, b.ty, c.r, '#ff5040'); ringPx(b.tx, b.ty, Math.max(1, c.r * f), '#ffb0a0');
+      if (c.slow && f >= 1 && Math.floor(performance.now() / 90) % 2) ringPx(b.tx, b.ty, c.r + 2, '#fff0e0');
+    }
     if (b.state === 'spit') for (const c of b.phase2 ? [-.35, .35] : [0]) { for (const s of [-.35, .35]) linePx(b.x, b.y, b.x + Math.cos(b.ax + c + s) * 110, b.y + Math.sin(b.ax + c + s) * 110, '#b070e0'); }
   }
   const ct = G.cs && G.cs.tele;
@@ -2253,7 +2501,7 @@ function render(alpha) {
       if (NS[ns]) drawNSc(ns, Math.floor(performance.now() / 120), x, y, Math.atan2(bl.vy, bl.vx));
       else { const p = 1 + Math.sin(performance.now() / 70) * .5; discPx(x, y, 2.5 + p, bl.kind === 'orb' ? 'rgba(150,110,255,.8)' : 'rgba(255,190,60,.8)'); discPx(x, y, 1.5, '#ffffff'); }
     }
-    else if (bl.kind === 'venom') spr('venom', x, y);
+    else if (bl.kind === 'venom') { if (bl.boom) { const f = Math.min(1, bl.t / bl.dur); discPx(bl.tx, bl.ty, Math.max(1, 12 * f), 'rgba(150,60,200,.25)'); ringPx(bl.tx, bl.ty, 12, `rgba(200,110,255,${.35 + f * .6})`); } spr('venom', x, y); }
     else if (bl.kind === 'fog') spr('fogball', x, y);
     else if (bl.kind === 'wfire') sprRot('wfire', x, y, Math.atan2(bl.vy, bl.vx));
     else if (bl.kind === 'ice' || bl.kind === 'needle') sprRot(bl.kind, x, y, Math.atan2(bl.vy, bl.vx));
@@ -2409,7 +2657,7 @@ function drawEnemy(e) {
 // 身体横向摆动（只影响画面，判定还按链条）：越往尾巴摆得越大，冲刺时收紧
 const JW = [];
 function jiaoWave(e) {
-  const s = JIAO.segs, t = performance.now() / 1000, amp = e.state === 'dash' || e.state === 'aim' ? .35 : e.state === 'slam' ? 1.6 : 1;
+  const s = JIAO.segs, t = performance.now() / 1000, amp = e.state === 'dash' || e.state === 'aim' ? .35 : e.state === 'slam' || e.state === 'rear' || e.state === 'combo' ? 1.6 : 1;
   for (let i = 0; i < s.length; i++) {
     const o = JW[i] || (JW[i] = { x: 0, y: 0 });
     if (!i) { o.x = s[0].x; o.y = s[0].y; continue; }
@@ -2437,7 +2685,7 @@ function drawJiaoNS(e, wf) {
   shadowAt(e.x, e.y + 8, 14);
   // 头：平时左右轻摆，震地前抬头变大
   const sway = e.state === 'dash' || e.state === 'aim' ? 0 : Math.sin(performance.now() / 330) * .14;
-  const lift = e.state === 'slam' ? 1 + (1 - Math.max(0, e.st) / .9) * .25 : 1;
+  const lift = e.state === 'slam' ? 1 + (1 - Math.max(0, e.st) / .9) * .25 : e.state === 'rear' ? 1 + (1 - Math.max(0, e.st) / .75) * .3 : e.state === 'combo' && COMBO[e.combo].slow ? 1 + Math.min(1, (1 - Math.max(0, e.st) / 1.3) / .55) * .3 : 1;
   drawNSc(pre + 'head', 0, e.x, e.y, e.ang + sway, false, wf, lift);
 }
 function drawCorpse() {
@@ -2506,7 +2754,7 @@ function say(text, sub, dur = 3.6, who = 'han') { G.say = { text, sub, t: dur, w
 // 底部对话条（和剧情对话同样式，带头像），不暂停、不挡操作
 function drawSay() {
   const el = $('#say');
-  if (!G.say || G.mode !== 'play') { if (!el.hidden) el.hidden = true; return; }
+  if (!G.say || (G.mode !== 'play' && G.mode !== 'levelup')) { if (!el.hidden) el.hidden = true; return; }
   if (hudCache.say !== G.say) {
     hudCache.say = G.say; el.querySelector('p').textContent = G.say.text; el.querySelector('small').textContent = G.say.sub || ''; el.hidden = false;
     const who = G.say.who, pc = $('#sayPortrait'), pg = pc.getContext('2d'), pn = NS['portrait_' + who];

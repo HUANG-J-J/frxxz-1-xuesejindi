@@ -194,7 +194,8 @@ const Sound = (() => {
   const buffers = {};
   let loadStarted = false, musicOn = false, want = 'roam', cur = null;
   function loadTracks() {
-    if (loadStarted || !ctx) return; loadStarted = true;
+    // 本地直接打开（file://）时浏览器不让读文件，直接用现场合成
+    if (loadStarted || !ctx || location.protocol === 'file:') return; loadStarted = true;
     for (const k in TRACK_URL) fetch(TRACK_URL[k]).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
       .then(b => ctx.decodeAudioData(b)).then(buf => { buffers[k] = buf; if (musicOn && want === k && (!cur || cur.name !== k)) playBuf(k); })
       .catch(() => {});
