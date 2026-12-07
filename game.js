@@ -856,11 +856,16 @@ function hitEnemy(e, dmg, kx, ky, cls, stamp) {
   e.hp -= v;
   if (!e.def.boss) e.flash = .08; else if (!(e.flashCd > 0)) { e.flash = .05; e.flashCd = .25; }
   if (!e.def.boss) { e.kx += kx / e.mass; e.ky += ky / e.mass; }
+  // 伤害数字：同一只妖物 0.25 秒内挨的伤害合成一个数往上加（暴击单独冒黄字），打到的一定有数，又不会刷屏
   if (!G.noNum && !e.def.prop) {
-    let n;
-    if (nums.live.length < 60) n = nums.get();
-    else { n = nums.live[0]; for (const m of nums.live) if (m.life < n.life) n = m; }
-    n.x = e.x + rand(-3, 3); n.y = e.y - e.r - 3; n.life = .55; n.v = Math.round(v); n.crit = crit; n.text = null; n.dead = false;
+    let n = e.num;
+    if (!crit && n && !n.dead && n.oid === e.id && !n.crit && n.life > .3) n.v += Math.round(v);
+    else {
+      if (nums.live.length < 50) n = nums.get();
+      else { n = nums.live[0]; for (const m of nums.live) if (m.life < n.life) n = m; }
+      n.x = e.x + rand(-3, 3); n.y = e.y - e.r - 3; n.life = .55; n.v = Math.round(v); n.crit = crit; n.text = null; n.dead = false; n.oid = e.id;
+      if (!crit) e.num = n;
+    }
   }
   Sound.hit(cls === 'heavy');
   if (parts.live.length < 300) for (let k = 0; k < 2; k++) part(e.x + rand(-2, 2), e.y - 3 + rand(-2, 2), rand(-60, 60), rand(-60, 20), k ? '#ffffff' : '#ffe8b0', .14, 1);
@@ -1460,7 +1465,7 @@ function part(x, y, vx, vy, col, life, size = 1) {
 function burst(x, y, col, n, sp) { for (let k = 0; k < n; k++) { const a = Math.random() * TAU, v = rand(.3, 1) * sp; part(x, y, Math.cos(a) * v, Math.sin(a) * v, col, rand(.25, .55), Math.random() < .3 ? 2 : 1); } }
 function ringFx(x, y, r, col, life) { addFx('ring', x, y, { r, col, life, max: life }); }
 function boltPts(x, y) { const p = []; let bx = x + rand(-10, 10), by = y - 70; for (let k = 0; k <= 8; k++) { const f = k / 8; p.push(bx + (x - bx) * f + (k && k < 8 ? rand(-5, 5) : 0), by + (y - by) * f); } return p; }
-function floatText(x, y, text) { const n = nums.get(); n.x = x; n.y = y; n.life = .6; n.text = text; n.v = 0; n.crit = false; }
+function floatText(x, y, text) { const n = nums.get(); n.x = x; n.y = y; n.life = .6; n.text = text; n.v = 0; n.crit = false; n.oid = -1; }
 // 纯视觉：粒子和伤害数字。剧情、死亡动画期间也可以跑
 function updateCosmetic(dt) {
   for (const p of parts.live) { if ((p.life -= dt) <= 0) { p.dead = true; continue; } p.x += p.vx * dt; p.y += p.vy * dt; if (!p.heart) { p.vx *= .9; p.vy *= .9; } }
