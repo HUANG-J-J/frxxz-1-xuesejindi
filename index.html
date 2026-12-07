@@ -7,12 +7,13 @@
   <meta name="description" content="《凡人修仙传》同人二创：韩立孤身闯血色禁地，夺筑基灵药，斗封岳、战墨蛟。">
   <title>血色禁地</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css">
-  <script defer src="data.js"></script>
-  <script defer src="art.js"></script>
-  <script defer src="sprites.js"></script>
-  <script defer src="audio.js"></script>
-  <script defer src="game.js"></script>
+  <script>window.BUILD = "12.07-1";</script>
+  <link rel="stylesheet" href="style.css?v=12.07-1">
+  <script defer src="data.js?v=12.07-1"></script>
+  <script defer src="art.js?v=12.07-1"></script>
+  <script defer src="sprites.js?v=12.07-1"></script>
+  <script defer src="audio.js?v=12.07-1"></script>
+  <script defer src="game.js?v=12.07-1"></script>
 </head>
 <body>
   <canvas id="screen" tabindex="0" aria-label="血色禁地"></canvas>
@@ -47,7 +48,7 @@
       </div>
       <p id="record" class="record"></p>
     </nav>
-    <p class="home-foot">非官方 · 不盈利 · 角色与设定归原作所有</p>
+    <p class="home-foot">非官方 · 不盈利 · 角色与设定归原作所有<br><span class="ver"></span></p>
   </section>
 
   <section id="codex" class="panel" hidden>
@@ -109,6 +110,7 @@
     <div class="box sheet pause-box">
       <h2>打坐调息</h2>
       <dl id="pauseStats" class="pstats"></dl>
+      <p class="ver pause-ver"></p>
       <div class="sheet-body">
         <h3 id="techWH">武器</h3>
         <ul id="techW" class="tech"></ul>

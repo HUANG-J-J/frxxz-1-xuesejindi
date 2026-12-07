@@ -31,7 +31,7 @@ const WEAPONS = {
     evoD: '飞剑化作灰芒巨剑，贯穿整片妖群。' },
   flag: { name: '青蛟旗', seal: '旗', cls: 'melee', pair: 'steps', evo: '青蛟出旗',
     d: ['绕身横扫一圈', '更长、更痛', '冷却缩短', '更长、更痛', '更长，伤害大增'],
-    evoD: '青蛟虚影绕身，持续横扫。' },
+    evoD: '旗中青蛟化形，绕身游走，碰到的妖物都会被咬伤；每隔一会儿猛地甩开一圈，把周围妖物抽飞。' },
 };
 
 // 每级数值（下标 0 = 1 级）
@@ -73,7 +73,7 @@ const ENEMIES = {
   lsdu: { name: '灵兽山毒修', hp: 320, speed: 26, dmg: 8, r: 4, xp: 8, mass: 5, ai: 'poison', elite: 1 },
   lsjian: { name: '灵兽山剑修', hp: 420, speed: 32, dmg: 10, r: 4, xp: 8, mass: 5, ai: 'sweep', elite: 1 },
   feng: { name: '封岳', hp: 2600, speed: 30, dmg: 10, r: 5, xp: 40, mass: 30, ai: 'feng', boss: 1 },
-  jiao: { name: '墨蛟', hp: 52000, speed: 36, dmg: 16, r: 9, xp: 0, mass: 99, ai: 'jiao', boss: 1 },
+  jiao: { name: '墨蛟', hp: 52000, speed: 36, dmg: 24, r: 9, xp: 0, mass: 99, ai: 'jiao', boss: 1 },
   seg: { name: '', hp: 1, speed: 0, dmg: 14, r: 7, xp: 0, mass: 99, ai: 'seg' },
   // 可打碎的场景物件（石灯、陶瓮、灵石矿）：不动、不伤人、不算斩妖数、自动瞄准的武器不瞄它
   prop: { name: '', hp: 14, speed: 0, dmg: 0, r: 6, xp: 0, mass: 99, ai: 'prop', prop: 1 },

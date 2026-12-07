@@ -190,13 +190,14 @@ const Sound = (() => {
   }
   function stopSynth() { clearInterval(timer); timer = null; if (ctx) stopDrone(); }
   // ---------- 曲子：music/roam.mp3（跑图）、music/boss.mp3（墨蛟战），循环播放，换曲交叉淡入 ----------
-  const TRACK_URL = { roam: 'music/roam.mp3', boss: 'music/boss.mp3' };
+  // 曲子由 art/compose_music.py 生成：文件末尾多接了 2 秒曲头，从第 1 秒起循环、循环长度 = 曲长，mp3 开头的编码空白不影响接缝
+  const TRACKS = { roam: { url: 'music/roam.mp3', len: 64 * 60 / 70 }, boss: { url: 'music/boss.mp3', len: 128 * 60 / 138 } }, LOOP_START = 1;
   const buffers = {};
   let loadStarted = false, musicOn = false, want = 'roam', cur = null;
   function loadTracks() {
     // 本地直接打开（file://）时浏览器不让读文件，直接用现场合成
     if (loadStarted || !ctx || location.protocol === 'file:') return; loadStarted = true;
-    for (const k in TRACK_URL) fetch(TRACK_URL[k]).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
+    for (const k in TRACKS) fetch(TRACKS[k].url).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
       .then(b => ctx.decodeAudioData(b)).then(buf => { buffers[k] = buf; if (musicOn && want === k && (!cur || cur.name !== k)) playBuf(k); })
       .catch(() => {});
   }
@@ -204,7 +205,8 @@ const Sound = (() => {
   function playBuf(name) {
     stopSynth();
     const t = ctx.currentTime, src = ctx.createBufferSource(), g = ctx.createGain();
-    src.buffer = buffers[name]; src.loop = true; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1.3, t + 1.5);
+    src.buffer = buffers[name]; src.loop = true; src.loopStart = LOOP_START; src.loopEnd = LOOP_START + TRACKS[name].len;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.8, t + 1.5);
     src.connect(g); g.connect(music); src.start(t);
     fadeOut(cur, 1.5); cur = { name, src, g };
   }
@@ -228,6 +230,7 @@ const Sound = (() => {
     setIntensity(n) { if (n !== intensity) { intensity = n; phraseUses = 2; } },
     get intensity() { return intensity; },
     get playing() { return musicOn; },
+    get track() { return cur ? cur.name : musicOn ? 'synth' : null; },
     startMusic, stopMusic,
     pickup, hit, kill, slash, knife, sword, fire, thread, shield, flag, ring, brickPre, brickHit, seed, giant,
     hurt, dodge, heartbeat, levelUp, evolve, chestTick, roar, slam, spit, molt, telegraph, gateBuzz, deflect, blip, heart, rumble, duck,

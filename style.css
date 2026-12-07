@@ -121,6 +121,8 @@ button { font: inherit; cursor: pointer; }
 .tech-p li .icon, .tech-p li .seal { width: 28px; height: 28px; }
 .tech-p li b { font-size: 12px; margin: 0; }
 .pause-box .home-row { margin-top: 6px; }
+.ver { font-size: 11px; opacity: .55; letter-spacing: .05em; }
+.pause-ver { margin: -4px 0 6px; text-align: center; }
 #cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; }
 .card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px 10px; min-height: 150px; background: #3a2630; color: #f3e6d0; border: 2px solid #000; box-shadow: 0 0 0 1px #8a6a4a; }
 .card:hover, .card:focus-visible, .card:active { background: #4a3040; outline: none; box-shadow: 0 0 0 1px #ffd060; }
