@@ -1214,7 +1214,7 @@ function updateWeapons(dt) {
       }
       case 'flag': {
         if (evo) {
-          if ((w.t -= dt) <= 0) { w.t = 2.6; w.lash = .5; w.stamp = stampNew(); Sound.flag(); }
+          if ((w.t -= dt) <= 0) { w.t = 2.6; w.lash = .5; w.stamp = stampNew(); Sound.flag(); if (NS.fx_qingjiao_lash) animFx('fx_qingjiao_lash', P.x, P.y, .45, Math.max(1, Math.round(74 * 2 * S / NS.fx_qingjiao_lash.w))); }
           if (w.lash > 0) w.lash -= dt;
           const R_ = flagR(w);
           for (let k = 0; k < 10; k += 2) {
@@ -2573,7 +2573,7 @@ function render(alpha) {
   drawList.push(P);
   drawList.sort((a, b_) => (a === P ? ay : a.ry) - (b_ === P ? ay : b_.ry));
   for (const o of drawList) {
-    if (o === P) { drawPlayer(ax, ay); continue; }
+    if (o === P) { if (G.evo.flag && NS.qingjiao_flag && !calmPhase() && !P.hidden) drawNS('qingjiao_flag', Math.floor(performance.now() / 150), ax - P.face * 5, ay - 1, P.face < 0); drawPlayer(ax, ay); continue; }
     if (o.isNpc) { drawNpc(o); continue; }
     drawEnemy(o);
   }
@@ -2620,16 +2620,29 @@ function render(alpha) {
       // 青蛟虚影：十节身子从尾到头，外侧一排背鳍，头上两根角一只眼；甩开时外圈亮一下
       const R_ = flagR(fw);
       ringPx(ax, ay, R_, fw.lash > 0 ? `rgba(150,255,215,${.25 + fw.lash * 1.4})` : 'rgba(90,224,176,.12)');
-      for (let k = 9; k >= 0; k--) {
+      if (NS.qingjiao_head && NS.qingjiao_body) {
+        const fr = Math.floor(performance.now() / 160);
+        g.globalAlpha = .9;
+        for (let k = 9; k >= 1; k--) {
+          const a = G.t * 2.4 - k * .2, x = ax + Math.cos(a) * R_, y = ay + Math.sin(a) * R_;
+          glow(x, y, 7 - k * .3, '90,224,176');
+          drawNSc(k === 9 && NS.qingjiao_tail ? 'qingjiao_tail' : 'qingjiao_body', fr + k, x, y, a + Math.PI / 2);
+        }
+        const a0 = G.t * 2.4; glow(ax + Math.cos(a0) * R_, ay + Math.sin(a0) * R_, 9, '120,255,200');
+        drawNSc('qingjiao_head', fw.lash > 0 ? 1 : 0, ax + Math.cos(a0) * R_, ay + Math.sin(a0) * R_, a0 + Math.PI / 2);
+        g.globalAlpha = 1;
+      } else for (let k = 9; k >= 0; k--) {
         const a = G.t * 2.4 - k * .2, x = ax + Math.cos(a) * R_, y = ay + Math.sin(a) * R_, r = k === 0 ? 5 : 4.4 - k * .32;
         discPx(x, y, r + 1.5, `rgba(90,224,176,${.2 - k * .015})`);
         discPx(x, y, r, k === 0 ? '#5ae0b0' : k % 2 ? '#2a8a6a' : '#3aa585');
         if (k && k < 9 && k % 2 === 0) { g.fillStyle = '#9af5d8'; g.fillRect(Math.round(x + Math.cos(a) * (r + 1)), Math.round(y + Math.sin(a) * (r + 1)), 1, 2); }
       }
-      const a0 = G.t * 2.4, hx = ax + Math.cos(a0) * R_, hy = ay + Math.sin(a0) * R_, fx = -Math.sin(a0), fy = Math.cos(a0);
-      linePx(hx - fx * 2, hy - fy * 2, hx - fx * 7 + Math.cos(a0) * 3, hy - fy * 7 + Math.sin(a0) * 3, '#d8fff2');
-      linePx(hx - fx * 2, hy - fy * 2, hx - fx * 7 - Math.cos(a0) * 2, hy - fy * 7 - Math.sin(a0) * 2, '#d8fff2');
-      g.fillStyle = '#fff0a0'; g.fillRect(Math.round(hx + fx * 2), Math.round(hy + fy * 2 - 1), 1, 1);
+      if (!(NS.qingjiao_head && NS.qingjiao_body)) {
+        const a0 = G.t * 2.4, hx = ax + Math.cos(a0) * R_, hy = ay + Math.sin(a0) * R_, fx = -Math.sin(a0), fy = Math.cos(a0);
+        linePx(hx - fx * 2, hy - fy * 2, hx - fx * 7 + Math.cos(a0) * 3, hy - fy * 7 + Math.sin(a0) * 3, '#d8fff2');
+        linePx(hx - fx * 2, hy - fy * 2, hx - fx * 7 - Math.cos(a0) * 2, hy - fy * 7 - Math.sin(a0) * 2, '#d8fff2');
+        g.fillStyle = '#fff0a0'; g.fillRect(Math.round(hx + fx * 2), Math.round(hy + fy * 2 - 1), 1, 1);
+      }
     }
     else if (fw.sweep > 0) { const len = WSTAT.flag.len[G.lv.flag - 1], a = fw.cur || 0; linePx(ax, ay, ax + Math.cos(a) * len, ay + Math.sin(a) * len, '#c8b89a'); sprRot('pennant', ax + Math.cos(a) * (len - 3), ay + Math.sin(a) * (len - 3), a); }
   }
