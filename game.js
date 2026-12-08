@@ -241,7 +241,8 @@ function waypoint(o, rb) {
 const LAIR = { x: 0, y: 4968 };
 const ARENA = { x: 0, y: 7000, r: 176 };
 const FENG_Y = 2500;
-const GATES = [{ y: 1600, need: 13 }, { y: 3200, feng: true }, { y: 4800, need: 31 }];
+// 2026-12-08：去掉炼气五层、炼气十一层两道等级禁制，只留斩封岳那道
+const GATES = [{ y: 3200, feng: true }];
 const HERB_SPOTS = [[-90, 650], [120, 1250], [-140, 2050], [80, 2900], [-60, 3800], [130, 4450]];
 const rand = (a, b) => a + Math.random() * (b - a);
 const lerp = (a, b, t) => a + (b - a) * t;
