@@ -9,7 +9,7 @@ body {
 button { font: inherit; cursor: pointer; }
 
 /* 电脑端大屏整体放大界面（--ui 由 resize 设置，手机上是 1） */
-#hud, .box, #say, #banner, .skip, .home-head, .home-menu, .home-foot { zoom: var(--ui, 1); }
+#hud, .box, #say, #banner, .skip, .home-head, .home-menu, .home-foot, .home > .credit { zoom: var(--ui, 1); }
 /* 放大后「left:50% + translateX(-50%)」会偏，改用左右 0 + auto 居中 */
 #say { left: 0; right: 0; margin: 0 auto; transform: none; }
 
@@ -85,6 +85,11 @@ button { font: inherit; cursor: pointer; }
 .home-row .ghost:hover, .home-row .ghost:focus-visible { border-color: #ffd070; color: #ffe8b0; outline: none; }
 .record { margin: 10px 0 0; text-align: center; font-size: 12px; opacity: .85; text-shadow: 1px 1px 0 #000; min-height: 1.4em; }
 .home-foot { margin: 12px 0 0; font-size: 11px; opacity: .45; text-align: center; }
+/* 作者署名：主页底部、结算页各一行 */
+.credit { margin: 14px 0 0; font-size: 12px; text-align: center; color: rgba(243,224,192,.7); letter-spacing: .04em; }
+.credit a { color: #ffcf7a; text-decoration: none; border-bottom: 1px solid rgba(255,207,122,.4); padding: 6px 2px 2px; display: inline-block; }
+.credit a:hover, .credit a:focus-visible { color: #ffe8b0; border-bottom-color: #ffe8b0; outline: none; }
+#over .credit { margin-top: 10px; font-size: 11px; }
 .sheet { display: flex; flex-direction: column; max-height: calc((100vh - 140px) / var(--ui, 1)); text-align: left; }
 .sheet h2 { text-align: center; }
 .sheet-body { overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding-right: 4px; }
